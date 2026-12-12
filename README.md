@@ -7,7 +7,7 @@
 
 Durable JSON documents, immutable revisions and streamed binary artifacts for the CyanMycelium MCP family. SQLite is the startup default; PostgreSQL and MySQL can store documents in a declared database selected through MCP. Credentials are resolved through mcp-vault and only references are stored locally. An internal file directory keeps local artifact bytes. The broker decides access.
 
-**Status: development 0.3.0.** Node.js 22.13 or later is required; its built-in `node:sqlite` API is experimental on Node 22. The default backend remains a local single-writer store. See [database selection and vault credentials](docs/databases-and-vault.md) for remote document storage, operator configuration, authorization and current artifact boundaries.
+**Status: development 0.4.0.** Node.js 22.13 or later is required; its built-in `node:sqlite` API is experimental on Node 22. The default backend remains a local single-writer store. See [database selection and vault credentials](docs/databases-and-vault.md) for remote document storage, operator configuration, authorization and current artifact boundaries.
 
 ```text
 Explorer / Mission Control / MCP client
@@ -30,7 +30,7 @@ Applications own document schemas, migrations and scene restoration. Persistence
 
 ## MCP contract for client development
 
-Start with the [wire contract and examples](docs/mcp-contract.md), the [machine-readable JSON schemas](contracts/persistence.v1.json), and the [TypeScript store interface](src/contract/persistence.store.ts). These describe `persistence.v1`, revision 2, independently of SQLite. Import `@cyanmycelium/mcp-persistence/protocol` for backend-independent tool schemas or load `@cyanmycelium/mcp-persistence/contracts/persistence.v1.json`. The behavior publishes the same tool definitions used to generate the manifest. Tests validate live MCP inputs and outputs against these schemas.
+Start with the [wire contract and examples](docs/mcp-contract.md), the [machine-readable JSON schemas](contracts/persistence.v1.json), and the [TypeScript store interface](src/contract/persistence.store.ts). These describe `persistence.v1`, revision 3, independently of SQLite. Import `@cyanmycelium/mcp-persistence/protocol` for backend-independent tool schemas or load `@cyanmycelium/mcp-persistence/contracts/persistence.v1.json`. The behavior publishes the same tool definitions used to generate the manifest. Tests validate live MCP inputs and outputs against these schemas.
 
 ```sh
 npm run contracts
@@ -115,6 +115,12 @@ await store.closeAsync();
 
 The direct store is an internal trusted API. A remote store ignores `context.subject`; it never sends that value as caller identity. The broker authenticates the connected MCP client. Reuse a mutation's idempotency key after a lost response, along with the identical request.
 
+## Optional indexed collections
+
+Version 0.4.0 adds the optional indexed-collections extension with atomic append batches, typed indexed pages, discovery groups, status and bounded retention pruning on the local SQLite backend. Documents, artifacts and selected PostgreSQL/MySQL document backends keep their existing contracts. Collections are disabled unless explicitly enabled.
+
+Read [indexed collections](docs/indexed-collections.md) for the companion interface, CLI settings, effective quotas and authorization. Applications own payload/index schemas; this adds no telemetry-specific model or metric analytics.
+
 ## Tools and resources
 
 | tools | broker capability |
@@ -188,7 +194,7 @@ The family emblem identifies the ecosystem; it is not a certification.
 
 ## Automated npm releases
 
-[.github/workflows/release.yml](.github/workflows/release.yml) publishes stable releases when a `v*` tag is pushed. The tag must match package.json exactly, for example `v0.1.1` for version `0.1.1`. Type checking, tests, contract generation and package inspection must pass before publication. Version 0.1.0 was published manually; use a new version for the next release.
+[.github/workflows/release.yml](.github/workflows/release.yml) publishes stable releases when a `v*` tag is pushed. The tag must match package.json exactly, for example `v0.4.0` for version `0.4.0`. Type checking, tests, contract generation and package inspection must pass before publication. Version 0.1.0 was published manually; use a new version for the next release.
 
 Configure the npm trusted publisher with GitHub owner `pandaGaume`, repository `mcp-persistence`, workflow filename `release.yml`, no environment, and permission to run `npm publish`. The workflow uses GitHub OIDC with `id-token: write`; no NPM_TOKEN secret is required. Commit and push the workflow before using it for a release.
 

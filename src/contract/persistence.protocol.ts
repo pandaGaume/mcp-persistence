@@ -37,8 +37,34 @@ export const PERSISTENCE_DEFINITIONS: Record<string, Schema> = {
         object({ target: { enum: ["server", "database"] }, id: segment, available: { const: true }, source: { enum: ["server", "database"] }, credentialsRef: ref("VaultSecretReference"), version: revision, kind: { enum: ["keys", "file"] } }),
     ] },
 };
+const collectionKey = { namespace: segment, collection: segment };
+const scalarIndex = { anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }] };
+const indexes = { type: "object", maxProperties: 512, additionalProperties: scalarIndex };
+const collectionFilters = { type: "array", maxItems: 256, items: object({ index: segment, op: { enum: ["eq", "gte", "lte"] }, value: scalarIndex }) };
+const collectionRange = { from: string, to: string, filters: collectionFilters };
+const collectionPage = { limit: { type: "integer", minimum: 1, maximum: 200 }, cursor: { ...page.cursor, maxLength: 16384 } };
+const collectionLimitNames = ["maxEntriesPerAppend","maxEntryBytes","maxAppendBytes","maxIndexesPerEntry","maxIndexValueBytes","maxPageSize","maxResponseBytes","maxIdsPerQuery","maxFilters","maxCollectionEntries","maxCollectionBytes"];
+const collectionLimits = object(Object.fromEntries(collectionLimitNames.map(k => [k, { type: "integer", minimum: 1 }])));
+const cardinalityLimits = { type: "object", maxProperties: 32, additionalProperties: { type: "integer", minimum: 1 } };
+PERSISTENCE_DEFINITIONS.CollectionCapabilities = { oneOf: [object({ supported: { const: false } }), object({ supported: { const: true }, contract: { const: "persistence.collections.v1" }, retentionMs: { type: ["integer","null"], minimum: 1 }, limits: collectionLimits, cardinalityLimits })] };
+const originalCaps = PERSISTENCE_DEFINITIONS.Capabilities! as { properties: Record<string, Schema> };
+originalCaps.properties.collections = ref("CollectionCapabilities");
+PERSISTENCE_DEFINITIONS.CollectionInput = object({ id: string, sortKey: string, payload: ref("Json"), indexes });
+PERSISTENCE_DEFINITIONS.CollectionEntry = object({ id: string, sortKey: string, sequence: revision, storedAtMs: expectedRevision, payloadHash: { type: "string", pattern: "^[a-f0-9]{64}$" }, indexes, payload: ref("Json") }, ["id","sortKey","sequence","storedAtMs","payloadHash","indexes"]);
+PERSISTENCE_DEFINITIONS.CollectionAppendResult = object({ accepted: expectedRevision, duplicates: expectedRevision, sequence: expectedRevision });
+PERSISTENCE_DEFINITIONS.CollectionPage = object({ items: { type: "array", maxItems: 200, items: ref("CollectionEntry") }, snapshotSequence: expectedRevision, nextCursor: collectionPage.cursor }, ["items","snapshotSequence"]);
+PERSISTENCE_DEFINITIONS.CollectionGroup = object({ value: scalarIndex, count: expectedRevision, first: scalarIndex, last: scalarIndex, samples: indexes }, ["value","count","samples"]);
+PERSISTENCE_DEFINITIONS.CollectionGroupPage = object({ items: { type: "array", maxItems: 200, items: ref("CollectionGroup") }, snapshotSequence: expectedRevision, nextCursor: collectionPage.cursor }, ["items","snapshotSequence"]);
+PERSISTENCE_DEFINITIONS.CollectionStatus = object({ supported: { const: true }, contract: { const: "persistence.collections.v1" }, durability: { enum: ["file-sync","file-and-directory-sync"] }, records: expectedRevision, bytes: expectedRevision, storedRecords: expectedRevision, storedBytes: expectedRevision, accepted: expectedRevision, rejected: expectedRevision, expired: expectedRevision, sequence: expectedRevision, counterScope: { enum: ["collection-lifetime","filtered-retained"] }, retentionMs: { type: ["integer","null"], minimum: 1 }, limits: collectionLimits, cardinalityLimits });
+PERSISTENCE_DEFINITIONS.CollectionPruneResult = object({ deleted: expectedRevision, hasMore: { type: "boolean" } });
+
 export const PERSISTENCE_TOOL_DESCRIPTIONS: Record<string, string> = {
     capabilities: "Read protocol limits and durability guarantees.",
+    "collections.append": "Atomically append immutable indexed entries as a bounded batch. Requires an enabled local SQLite collections backend.",
+    "collections.query": "Query a bounded indexed collection page, with a signed admission snapshot cursor or a batch id lookup.",
+    "collections.groups": "Read bounded distinct index groups, counts and string time-index bounds without replaying payload history.",
+    "collections.status": "Read effective durability, retention, quotas and collection-local or filtered-retained counters.",
+    "collections.prune": "Administratively remove a bounded page of entries eligible under the collection retention policy.",
     get: "Read a document head or an immutable revision.", put: "Create or update with expectedRevision and an idempotency key.",
     list: "List documents you may read, with bounded pagination.", listRevisions: "List immutable revisions of a document you may read.",
     delete: "Add a tombstone; keep history and referenced files.", purge: "Permanently purge an unreferenced revision or artifact after retention.",
@@ -56,6 +82,11 @@ export const PERSISTENCE_TOOL_DESCRIPTIONS: Record<string, string> = {
 };
 const inputs: Record<string, { input: ReturnType<typeof object>; result: string }> = {
     capabilities: { input: object({}), result: "Capabilities" },
+    "collections.append": { input: object({ ...collectionKey, entries: { type: "array", minItems: 1, maxItems: 1000, items: ref("CollectionInput") }, idempotencyKey: key }), result: "CollectionAppendResult" },
+    "collections.query": { input: object({ ...collectionKey, ...collectionRange, ...collectionPage, ids: { type: "array", minItems: 1, maxItems: 200, items: string }, order: { enum: ["asc","desc"] }, projection: { enum: ["full","ids"] } }, ["namespace","collection"]), result: "CollectionPage" },
+    "collections.groups": { input: object({ ...collectionKey, ...collectionRange, ...collectionPage, groupBy: segment, timeIndex: segment, sampleIndexes: { type: "array", maxItems: 128, items: segment } }, ["namespace","collection","groupBy"]), result: "CollectionGroupPage" },
+    "collections.status": { input: object({ ...collectionKey, filters: collectionFilters }, ["namespace","collection"]), result: "CollectionStatus" },
+    "collections.prune": { input: object({ ...collectionKey, beforeStoredAtMs: expectedRevision, limit: collectionPage.limit, idempotencyKey: key }, ["namespace","collection","beforeStoredAtMs","idempotencyKey"]), result: "CollectionPruneResult" },
     get: { input: object({ ...location, revision }, ["namespace", "id"]), result: "Document" },
     put: { input: object({ ...location, expectedRevision, kind: string, schemaVersion: string, payload: ref("Json"), references: { type: "array", maxItems: 256, items: ref("Reference") }, idempotencyKey: key }), result: "Document" },
     list: { input: object({ namespace: segment, kind: string, includeDeleted: { type: "boolean" }, ...page }, ["namespace"]), result: "DocumentPage" },
@@ -105,7 +136,7 @@ export const PERSISTENCE_RESOURCE_TEMPLATES = [
     { uriTemplate: "persistence://databases/{databaseId}/documents/{namespace}/{id}/revisions/{revision}", name: "Selected database revision", mimeType: "application/json" },
 ];
 export const PERSISTENCE_PROTOCOL = {
-    contract: "persistence.v1", revision: 2,
+    contract: "persistence.v1", revision: 3,
     tools: PERSISTENCE_TOOLS,
     resources: [{ uri: "persistence://capabilities", name: "Persistence capabilities", mimeType: "application/json", description: PERSISTENCE_TOOL_DESCRIPTIONS.capabilities! }],
     resourceTemplates: PERSISTENCE_RESOURCE_TEMPLATES,

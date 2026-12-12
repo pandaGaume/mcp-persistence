@@ -1,4 +1,6 @@
-# Contrat MCP persistence.v1, révision 2
+# Contrat MCP persistence.v1, révision 3
+
+La révision 3 ajoute les [collections indexées optionnelles](indexed-collections.md), sans changer la sémantique des documents et artefacts existants. Cette extension fait partie de la version 0.4.0 préparée dans ce dépôt ; sa disponibilité sur npm dépend de la publication par le workflow de release.
 
 Ce document et [contracts/persistence.v1.json](../contracts/persistence.v1.json) constituent le contrat pour développer les clients indépendamment du backend. Le manifeste JSON fournit les schémas complets `inputSchema` et `outputSchema` de `tools/list`, les ressources, templates et routes de transfert. Les définitions TypeScript se trouvent dans [src/contract/](../src/contract/).
 

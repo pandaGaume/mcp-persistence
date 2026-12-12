@@ -6,6 +6,7 @@ export class PersistenceResources {
     }
     document(namespace: string, id: string, databaseId?: string): string { return `${this.root}${databaseId && databaseId !== "default" ? `/databases/${segment(databaseId)}` : ""}/namespaces/${segment(namespace)}/documents/${segment(id)}`; }
     artifact(namespace: string, id: string): string { return `${this.root}/namespaces/${segment(namespace)}/artifacts/${segment(id)}`; }
+    collection(namespace: string, collection: string): string { return this.root + "/namespaces/" + segment(namespace) + "/collections/" + segment(collection); }
     server(id: string): string { return `${this.root}/servers/${segment(id)}`; }
     database(id: string): string { return `${this.root}/databases/${segment(id)}`; }
 }

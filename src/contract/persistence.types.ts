@@ -53,6 +53,7 @@ export interface IPurge extends IMutation {
 /** Internal trusted context, supplied by middleware; never accepted from tool arguments. */
 export interface IStoreContext { readonly subject: string; readonly signal?: AbortSignal }
 export interface IPersistenceCapabilities {
+    collections?: import("./collections.types.js").ICollectionCapabilities;
     contract: "persistence.v1";
     durability: "file-sync" | "file-and-directory-sync";
     limits: {

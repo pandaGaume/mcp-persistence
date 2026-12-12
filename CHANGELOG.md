@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 - 2026-12-12
+
+- Add optional generic indexed collections to the local SQLite backend, with atomic batch append, indexed query/groups, scoped status and bounded retention pruning.
+- Reuse broker authorization, WAL/FULL transactions, durable idempotence receipts, namespace quotas and persistent cursor keys.
+- Advertise effective collection row/byte/cardinality limits and retain exact application sort keys and typed index values.
+- Publish persistence.v1 contract revision 3 and document the new companion API without changing documents, artifacts or remote SQL backends.
+
 ## 0.3.0 - 2026-11-06
 
 - Declare servers and databases through MCP, preserving the managed local/default SQLite startup registration.

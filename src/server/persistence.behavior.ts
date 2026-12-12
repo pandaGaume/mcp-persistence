@@ -17,6 +17,8 @@ function configurationName(name: string): boolean { return /^(server\.|database\
 /** Broker caller references are request-scoped, not stable user ids. Keys are shared per namespace. */
 export const MCP_STORE_CONTEXT: IStoreContext = Object.freeze({ subject: "broker-namespace" });
 export const CAPABILITIES_URI = "persistence://capabilities";
+import type { IIndexedCollectionStore, ICollectionAppend, ICollectionQuery, ICollectionGroups, ICollectionPrune, ICollectionKey, ICollectionFilter } from "../contract/collections.types.js";
+
 type Args = Record<string, unknown>;
 const FR: Record<string, string> = {
     capabilities: "Lire les limites du protocole et les garanties de durabilité.",
@@ -83,6 +85,24 @@ class PersistenceAdapter extends McpAdapterBase {
         }
         const namespace = segment(args.namespace);
         const context = MCP_STORE_CONTEXT;
+        if (name.startsWith("collections.")) {
+            const indexed = this.store as IPersistenceStore & Partial<IIndexedCollectionStore>;
+            if (!indexed.collectionsEnabled) fail("unsupported_format", "Indexed collections are not enabled for this backend");
+            const collection = segment(args.collection);
+            const resourcePath = this.paths.collection(namespace, collection);
+            const capability = name === "collections.append" ? "persistence.write" : name === "collections.prune" ? "persistence.admin" : "persistence.read";
+            const check: IAccessCheck = { capability, resource: "persistence:collection:" + namespace + "/" + collection, resourcePath };
+            const invoke = async () => {
+                if (name === "collections.append") return indexed.appendEntriesAsync!(args as unknown as ICollectionAppend, context);
+                if (name === "collections.query") return indexed.queryEntriesAsync!(args as unknown as ICollectionQuery, context);
+                if (name === "collections.groups") return indexed.groupEntriesAsync!(args as unknown as ICollectionGroups, context);
+                if (name === "collections.status") return indexed.getCollectionStatusAsync!(args as unknown as ICollectionKey & { filters?: readonly ICollectionFilter[] }, context);
+                if (name === "collections.prune") return indexed.pruneEntriesAsync!(args as unknown as ICollectionPrune, context);
+                fail("invalid_request", "Unknown collection operation");
+            };
+            if (capability === "persistence.read") { await this.allowed([check], request); return invoke(); }
+            return this.mutation([check], request, invoke);
+        }
         const databaseId = args.databaseId === undefined ? undefined : segment(args.databaseId);
         const remote = databaseId !== undefined && databaseId !== "default";
         if (remote) await this.allowed([{ capability: "persistence.read", resource: `persistence:database:${databaseId}`, resourcePath: this.paths.database(databaseId) }], request);
