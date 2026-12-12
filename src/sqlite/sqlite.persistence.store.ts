@@ -8,6 +8,9 @@ import type { IArtifact, IBeginArtifact, IDeleteDocument, IDocument, IDocumentKe
 import { canonical, digest, fail, integer, segment, text } from "../contract/validation.js";
 import { PersistenceError } from "../contract/errors.js";
 
+import { COLLECTION_SCHEMA, SqliteIndexedCollections } from "./sqlite.indexed.collections.js";
+import type { ICollectionAppend, ICollectionAppendResult, ICollectionGroups, ICollectionGroupPage, ICollectionKey, ICollectionPage, ICollectionPrune, ICollectionPruneResult, ICollectionQuery, ICollectionStatus, IIndexedCollectionOptions, IIndexedCollectionStore } from "../contract/collections.types.js";
+
 type Row = Record<string, string | number | null>;
 type Input = string | number | null;
 // The small synchronous node:sqlite surface used here, compatible with Node 22.13+.
@@ -23,12 +26,14 @@ export interface ISqlitePersistenceOptions {
     directory: string;
     limits?: Partial<typeof DEFAULTS>;
     retentionMs?: number;
+    /** Optional generic indexed collections; disabled unless configured. */
+    collections?: false | IIndexedCollectionOptions;
     /** Windows cannot fsync directories through Node. Opt in explicitly to file-sync durability. */
     allowFileSyncOnly?: boolean;
 }
 
 /** One provider process owns one local data root. SQLite serializes all metadata mutations. */
-export class SqlitePersistenceStore implements IPersistenceStore {
+export class SqlitePersistenceStore implements IPersistenceStore, IIndexedCollectionStore {
     readonly id = "sqlite-files";
     readonly directory: string;
     private readonly db: Database;
@@ -39,8 +44,12 @@ export class SqlitePersistenceStore implements IPersistenceStore {
     private readonly active = new Set<string>();
     private readonly readers = new Map<string, number>();
     private closed = false;
+    readonly collectionsEnabled: boolean;
+    private indexed?: SqliteIndexedCollections;
+    private collectionTables = false;
 
     constructor(options: ISqlitePersistenceOptions) {
+        this.collectionsEnabled = options.collections !== undefined && options.collections !== false;
         this.limits = { ...DEFAULTS, ...options.limits };
         for (const value of Object.values(this.limits)) integer(value, 1);
         if (this.limits.maxPageSize > 200 || this.limits.maxReferences > 256) fail("invalid_request", "Page and reference limits exceed persistence.v1 protocol ceilings");
@@ -69,7 +78,8 @@ export class SqlitePersistenceStore implements IPersistenceStore {
             this.db = opened;
             this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
             const version = Number(this.db.prepare("PRAGMA user_version").get()!.user_version);
-            if (version > 2) fail("unsupported_format", "Database schema is newer than this service");
+            this.collectionTables = this.collectionsEnabled || version >= 3;
+            if (version > 3) fail("unsupported_format", "Database schema is newer than this service");
             this.db.exec(`BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS revisions(ns TEXT NOT NULL,id TEXT NOT NULL,rev INTEGER NOT NULL,json TEXT NOT NULL,bytes INTEGER NOT NULL,PRIMARY KEY(ns,id,rev));
                 CREATE TABLE IF NOT EXISTS heads(ns TEXT NOT NULL,id TEXT NOT NULL,rev INTEGER NOT NULL,PRIMARY KEY(ns,id),FOREIGN KEY(ns,id,rev) REFERENCES revisions(ns,id,rev));
@@ -79,10 +89,12 @@ export class SqlitePersistenceStore implements IPersistenceStore {
                 CREATE TABLE IF NOT EXISTS uploads(ns TEXT NOT NULL,id TEXT NOT NULL,artifact TEXT NOT NULL,subject TEXT NOT NULL,json TEXT NOT NULL,size INTEGER NOT NULL,expires INTEGER NOT NULL,state TEXT NOT NULL,PRIMARY KEY(ns,id));
                 CREATE TABLE IF NOT EXISTS idem(ns TEXT NOT NULL,subject TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(ns,subject,key));
                 CREATE TABLE IF NOT EXISTS garbage(ns TEXT NOT NULL,path TEXT PRIMARY KEY,size INTEGER NOT NULL);
-                PRAGMA user_version=2; COMMIT;`);
+                ${this.collectionTables ? COLLECTION_SCHEMA : ""}
+                PRAGMA user_version=${this.collectionTables ? 3 : 2}; COMMIT;`);
             if (!existsSync(join(dir, "cursor.key"))) this.writeDurable(join(dir, "cursor.key"), randomBytes(32));
             this.cursorKey = readFileSync(this.safe("cursor.key"));
             if (this.cursorKey.length !== 32) fail("integrity_error", "Invalid cursor signing key");
+            if (this.collectionsEnabled) this.indexed = new SqliteIndexedCollections(this.db, this.cursorKey, (method, request, context, action) => this.mutation(method, request, context, action), this.fileSyncOnly ? "file-sync" : "file-and-directory-sync", options.collections || {}, namespace => this.quota(namespace));
             this.recover();
             this.syncDirectory(dir);
         } catch (error) { opened?.close(); unlinkSync(lock); throw error; }
@@ -113,12 +125,12 @@ export class SqlitePersistenceStore implements IPersistenceStore {
     }
     private key(key: IDocumentKey): void { segment(key.namespace); segment(key.id); }
     private quota(namespace: string): void {
-        const row = this.db.prepare(`SELECT
-            COALESCE((SELECT SUM(bytes) FROM revisions WHERE ns=?),0)+
-            COALESCE((SELECT SUM(size+length(json)+128) FROM artifacts WHERE ns=?),0)+
-            COALESCE((SELECT SUM(size+length(json)+128) FROM uploads WHERE ns=?),0)+
-            COALESCE((SELECT SUM(length(result)*4+length(key)*4+length(subject)*4+256) FROM idem WHERE ns=?),0)+
-            COALESCE((SELECT SUM(size) FROM garbage WHERE ns=?),0) AS total`).get(namespace, namespace, namespace, namespace, namespace)!;
+        const collectionSql = this.collectionTables
+            ? "+COALESCE((SELECT SUM(bytes) FROM collection_entries WHERE ns=?),0)+COALESCE((SELECT COUNT(*)*256 FROM collection_stats WHERE ns=?),0)"
+            : "";
+        const sql = "SELECT COALESCE((SELECT SUM(bytes) FROM revisions WHERE ns=?),0)+COALESCE((SELECT SUM(size+length(json)+128) FROM artifacts WHERE ns=?),0)+COALESCE((SELECT SUM(size+length(json)+128) FROM uploads WHERE ns=?),0)+COALESCE((SELECT SUM(length(result)*4+length(key)*4+length(subject)*4+256) FROM idem WHERE ns=?),0)+COALESCE((SELECT SUM(size) FROM garbage WHERE ns=?),0)" + collectionSql + " AS total";
+        const values = [namespace, namespace, namespace, namespace, namespace, ...(this.collectionTables ? [namespace, namespace] : [])];
+        const row = this.db.prepare(sql).get(...values)!;
         if (Number(row.total) > this.limits.maxNamespaceBytes) fail("quota_exceeded", "Namespace storage quota exceeded");
     }
     private mutation<T>(method: string, request: { namespace: string; idempotencyKey: string }, context: IStoreContext, action: () => T): T {
@@ -145,8 +157,18 @@ export class SqlitePersistenceStore implements IPersistenceStore {
         }
     }
     async getCapabilitiesAsync(): Promise<IPersistenceCapabilities> {
-        return { contract: "persistence.v1", limits: { ...this.limits }, durability: this.fileSyncOnly ? "file-sync" : "file-and-directory-sync" };
+        return { contract: "persistence.v1", limits: { ...this.limits }, durability: this.fileSyncOnly ? "file-sync" : "file-and-directory-sync", collections: this.indexed ? { supported: true, contract: "persistence.collections.v1", limits: { ...this.indexed.limits }, retentionMs: this.indexed.retentionMs, cardinalityLimits: { ...this.indexed.cardinalityLimits } } : { supported: false } };
     }
+    private collectionStore(context: IStoreContext): SqliteIndexedCollections {
+        this.check(context);
+        if (!this.indexed) fail("unsupported_format", "Indexed collections are not enabled for this backend");
+        return this.indexed;
+    }
+    appendEntriesAsync(r: ICollectionAppend, c: IStoreContext): Promise<ICollectionAppendResult> { return this.collectionStore(c).append(r, c); }
+    queryEntriesAsync(r: ICollectionQuery, c: IStoreContext): Promise<ICollectionPage> { return this.collectionStore(c).query(r, c); }
+    groupEntriesAsync(r: ICollectionGroups, c: IStoreContext): Promise<ICollectionGroupPage> { return this.collectionStore(c).groups(r, c); }
+    getCollectionStatusAsync(r: ICollectionKey & { filters?: readonly import("../contract/collections.types.js").ICollectionFilter[] }, c: IStoreContext): Promise<ICollectionStatus> { return this.collectionStore(c).status(r, c); }
+    pruneEntriesAsync(r: ICollectionPrune, c: IStoreContext): Promise<ICollectionPruneResult> { return this.collectionStore(c).prune(r, c); }
     private document(key: IDocumentKey, revision?: number): IDocument {
         this.key(key);
         if (revision !== undefined) integer(revision, 1);

@@ -13,3 +13,5 @@ export * from "./provider/artifact.http.js";
 export { SqlDocumentStore, type IDocumentStore } from "./sql/sql.document.store.js";
 export { PersistenceDatabaseRouter, type IDatabaseRouter } from "./sql/database.router.js";
 export { sqlConnector, type ISqlTarget, type ISqlSession, type SqlConnect } from "./sql/sql.connection.js";
+
+export * from "./contract/collections.types.js";

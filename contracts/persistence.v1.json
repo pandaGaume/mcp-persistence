@@ -1,6 +1,6 @@
 {
   "contract": "persistence.v1",
-  "revision": 2,
+  "revision": 3,
   "tools": [
     {
       "name": "persistence.capabilities",
@@ -72,12 +72,1228 @@
                   "idempotencyRetentionSeconds"
                 ],
                 "additionalProperties": false
+              },
+              "collections": {
+                "$ref": "#/$defs/CollectionCapabilities"
               }
             },
             "required": [
               "contract",
               "durability",
               "limits"
+            ],
+            "additionalProperties": false
+          },
+          "CollectionCapabilities": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "supported": {
+                    "const": true
+                  },
+                  "contract": {
+                    "const": "persistence.collections.v1"
+                  },
+                  "retentionMs": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  },
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "maxEntriesPerAppend": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxEntryBytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxAppendBytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxIndexesPerEntry": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxIndexValueBytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxPageSize": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxResponseBytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxIdsPerQuery": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxFilters": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxCollectionEntries": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxCollectionBytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "maxEntriesPerAppend",
+                      "maxEntryBytes",
+                      "maxAppendBytes",
+                      "maxIndexesPerEntry",
+                      "maxIndexValueBytes",
+                      "maxPageSize",
+                      "maxResponseBytes",
+                      "maxIdsPerQuery",
+                      "maxFilters",
+                      "maxCollectionEntries",
+                      "maxCollectionBytes"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "cardinalityLimits": {
+                    "type": "object",
+                    "maxProperties": 32,
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                "required": [
+                  "supported",
+                  "contract",
+                  "retentionMs",
+                  "limits",
+                  "cardinalityLimits"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "Error": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "not_found",
+                      "revision_conflict",
+                      "idempotency_conflict",
+                      "policy_denied",
+                      "quota_exceeded",
+                      "transfer_incomplete",
+                      "integrity_error",
+                      "invalid_request",
+                      "unsupported_format",
+                      "retention_blocked",
+                      "busy",
+                      "store_unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "persistence.collections.append",
+      "description": "Atomically append immutable indexed entries as a bounded batch. Requires an enabled local SQLite collections backend.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "collection": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/$defs/CollectionInput"
+            }
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "namespace",
+          "collection",
+          "entries",
+          "idempotencyKey"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "CollectionInput": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "sortKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "payload": {
+                "$ref": "#/$defs/Json"
+              },
+              "indexes": {
+                "type": "object",
+                "maxProperties": 512,
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "sortKey",
+              "payload",
+              "indexes"
+            ],
+            "additionalProperties": false
+          },
+          "Json": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Json"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/Json"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CollectionAppendResult"
+          },
+          {
+            "$ref": "#/$defs/Error"
+          }
+        ],
+        "$defs": {
+          "CollectionAppendResult": {
+            "type": "object",
+            "properties": {
+              "accepted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "duplicates": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "accepted",
+              "duplicates",
+              "sequence"
+            ],
+            "additionalProperties": false
+          },
+          "Error": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "not_found",
+                      "revision_conflict",
+                      "idempotency_conflict",
+                      "policy_denied",
+                      "quota_exceeded",
+                      "transfer_incomplete",
+                      "integrity_error",
+                      "invalid_request",
+                      "unsupported_format",
+                      "retention_blocked",
+                      "busy",
+                      "store_unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "persistence.collections.query",
+      "description": "Query a bounded indexed collection page, with a signed admission snapshot cursor or a batch id lookup.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "collection": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                  "maxLength": 128
+                },
+                "op": {
+                  "enum": [
+                    "eq",
+                    "gte",
+                    "lte"
+                  ]
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "index",
+                "op",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          },
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "order": {
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "projection": {
+            "enum": [
+              "full",
+              "ids"
+            ]
+          }
+        },
+        "required": [
+          "namespace",
+          "collection"
+        ],
+        "additionalProperties": false,
+        "$defs": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CollectionPage"
+          },
+          {
+            "$ref": "#/$defs/Error"
+          }
+        ],
+        "$defs": {
+          "CollectionPage": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/CollectionEntry"
+                }
+              },
+              "snapshotSequence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextCursor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384
+              }
+            },
+            "required": [
+              "items",
+              "snapshotSequence"
+            ],
+            "additionalProperties": false
+          },
+          "CollectionEntry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "sortKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "storedAtMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payloadHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "indexes": {
+                "type": "object",
+                "maxProperties": 512,
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "payload": {
+                "$ref": "#/$defs/Json"
+              }
+            },
+            "required": [
+              "id",
+              "sortKey",
+              "sequence",
+              "storedAtMs",
+              "payloadHash",
+              "indexes"
+            ],
+            "additionalProperties": false
+          },
+          "Json": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Json"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/Json"
+                }
+              }
+            ]
+          },
+          "Error": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "not_found",
+                      "revision_conflict",
+                      "idempotency_conflict",
+                      "policy_denied",
+                      "quota_exceeded",
+                      "transfer_incomplete",
+                      "integrity_error",
+                      "invalid_request",
+                      "unsupported_format",
+                      "retention_blocked",
+                      "busy",
+                      "store_unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "persistence.collections.groups",
+      "description": "Read bounded distinct index groups, counts and string time-index bounds without replaying payload history.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "collection": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                  "maxLength": 128
+                },
+                "op": {
+                  "enum": [
+                    "eq",
+                    "gte",
+                    "lte"
+                  ]
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "index",
+                "op",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          },
+          "groupBy": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "timeIndex": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "sampleIndexes": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+              "maxLength": 128
+            }
+          }
+        },
+        "required": [
+          "namespace",
+          "collection",
+          "groupBy"
+        ],
+        "additionalProperties": false,
+        "$defs": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CollectionGroupPage"
+          },
+          {
+            "$ref": "#/$defs/Error"
+          }
+        ],
+        "$defs": {
+          "CollectionGroupPage": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/CollectionGroup"
+                }
+              },
+              "snapshotSequence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextCursor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384
+              }
+            },
+            "required": [
+              "items",
+              "snapshotSequence"
+            ],
+            "additionalProperties": false
+          },
+          "CollectionGroup": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "first": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "last": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "samples": {
+                "type": "object",
+                "maxProperties": 512,
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "value",
+              "count",
+              "samples"
+            ],
+            "additionalProperties": false
+          },
+          "Error": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "not_found",
+                      "revision_conflict",
+                      "idempotency_conflict",
+                      "policy_denied",
+                      "quota_exceeded",
+                      "transfer_incomplete",
+                      "integrity_error",
+                      "invalid_request",
+                      "unsupported_format",
+                      "retention_blocked",
+                      "busy",
+                      "store_unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "persistence.collections.status",
+      "description": "Read effective durability, retention, quotas and collection-local or filtered-retained counters.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "collection": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                  "maxLength": 128
+                },
+                "op": {
+                  "enum": [
+                    "eq",
+                    "gte",
+                    "lte"
+                  ]
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "index",
+                "op",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "namespace",
+          "collection"
+        ],
+        "additionalProperties": false,
+        "$defs": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CollectionStatus"
+          },
+          {
+            "$ref": "#/$defs/Error"
+          }
+        ],
+        "$defs": {
+          "CollectionStatus": {
+            "type": "object",
+            "properties": {
+              "supported": {
+                "const": true
+              },
+              "contract": {
+                "const": "persistence.collections.v1"
+              },
+              "durability": {
+                "enum": [
+                  "file-sync",
+                  "file-and-directory-sync"
+                ]
+              },
+              "records": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "storedRecords": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "storedBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "accepted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rejected": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "expired": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "counterScope": {
+                "enum": [
+                  "collection-lifetime",
+                  "filtered-retained"
+                ]
+              },
+              "retentionMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "maxEntriesPerAppend": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxEntryBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxAppendBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxIndexesPerEntry": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxIndexValueBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxPageSize": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxIdsPerQuery": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxFilters": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxCollectionEntries": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "maxCollectionBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "maxEntriesPerAppend",
+                  "maxEntryBytes",
+                  "maxAppendBytes",
+                  "maxIndexesPerEntry",
+                  "maxIndexValueBytes",
+                  "maxPageSize",
+                  "maxResponseBytes",
+                  "maxIdsPerQuery",
+                  "maxFilters",
+                  "maxCollectionEntries",
+                  "maxCollectionBytes"
+                ],
+                "additionalProperties": false
+              },
+              "cardinalityLimits": {
+                "type": "object",
+                "maxProperties": 32,
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "required": [
+              "supported",
+              "contract",
+              "durability",
+              "records",
+              "bytes",
+              "storedRecords",
+              "storedBytes",
+              "accepted",
+              "rejected",
+              "expired",
+              "sequence",
+              "counterScope",
+              "retentionMs",
+              "limits",
+              "cardinalityLimits"
+            ],
+            "additionalProperties": false
+          },
+          "Error": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "not_found",
+                      "revision_conflict",
+                      "idempotency_conflict",
+                      "policy_denied",
+                      "quota_exceeded",
+                      "transfer_incomplete",
+                      "integrity_error",
+                      "invalid_request",
+                      "unsupported_format",
+                      "retention_blocked",
+                      "busy",
+                      "store_unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "persistence.collections.prune",
+      "description": "Administratively remove a bounded page of entries eligible under the collection retention policy.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "collection": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "beforeStoredAtMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "namespace",
+          "collection",
+          "beforeStoredAtMs",
+          "idempotencyKey"
+        ],
+        "additionalProperties": false,
+        "$defs": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CollectionPruneResult"
+          },
+          {
+            "$ref": "#/$defs/Error"
+          }
+        ],
+        "$defs": {
+          "CollectionPruneResult": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "hasMore": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "deleted",
+              "hasMore"
             ],
             "additionalProperties": false
           },

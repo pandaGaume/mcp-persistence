@@ -11,6 +11,7 @@ import { SqlitePersistenceRegistry } from "../configuration/sqlite.registry.js";
 import { BrokerVaultCredentialsResolver } from "../vault/credentials.resolver.js";
 import { PersistenceDatabaseRouter } from "../sql/database.router.js";
 import type { ISqlTarget } from "../sql/sql.connection.js";
+import type { IIndexedCollectionOptions } from "../contract/collections.types.js";
 
 async function main(): Promise<void> {
     const dev = process.argv.includes("--dev");
@@ -37,7 +38,20 @@ async function main(): Promise<void> {
             await localBroker.start();
             console.error("[persistence] DEV: openGuard enabled, loopback only, no access policy. Use a separate data root.");
         }
-        store = new SqlitePersistenceStore({ directory: process.env.MCP_PERSISTENCE_DATA ?? (dev ? "./data-dev" : "./data"), allowFileSyncOnly: process.env.MCP_PERSISTENCE_ALLOW_FILE_SYNC_ONLY === "1" });
+        const enabled = process.env.MCP_PERSISTENCE_COLLECTIONS_ENABLED;
+        if (enabled !== undefined && enabled !== "0" && enabled !== "1") throw new Error("MCP_PERSISTENCE_COLLECTIONS_ENABLED must be 0 or 1");
+        const collectionSettings = ["MCP_PERSISTENCE_COLLECTIONS_RETENTION_MS", "MCP_PERSISTENCE_COLLECTIONS_LIMITS", "MCP_PERSISTENCE_COLLECTIONS_CARDINALITY_LIMITS"];
+        if (enabled !== "1" && collectionSettings.some(name => process.env[name] !== undefined)) throw new Error("Collection settings require MCP_PERSISTENCE_COLLECTIONS_ENABLED=1");
+        let collections: false | IIndexedCollectionOptions = false;
+        if (enabled === "1") {
+            const retention = process.env.MCP_PERSISTENCE_COLLECTIONS_RETENTION_MS;
+            collections = {
+                retentionMs: retention === undefined || retention === "null" ? null : Number(retention),
+                limits: JSON.parse(process.env.MCP_PERSISTENCE_COLLECTIONS_LIMITS ?? "{}") as IIndexedCollectionOptions["limits"],
+                cardinalityLimits: JSON.parse(process.env.MCP_PERSISTENCE_COLLECTIONS_CARDINALITY_LIMITS ?? "{}") as IIndexedCollectionOptions["cardinalityLimits"],
+            };
+        }
+        store = new SqlitePersistenceStore({ directory: process.env.MCP_PERSISTENCE_DATA ?? (dev ? "./data-dev" : "./data"), allowFileSyncOnly: process.env.MCP_PERSISTENCE_ALLOW_FILE_SYNC_ONLY === "1", collections });
         registry = new SqlitePersistenceRegistry(store.directory);
         if (process.env.MCP_PERSISTENCE_VAULT_TOKEN) credentials = new BrokerVaultCredentialsResolver({
             brokerUrl: brokerUrl.toString(),
