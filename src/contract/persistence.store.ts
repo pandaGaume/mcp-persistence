@@ -1,3 +1,5 @@
+import type { IIndexedCollectionStore } from "./collections.types.js";
+import type { IPersistenceTarget, PersistenceOperation, IPersistenceOperationSupport } from "./persistence.support.js";
 import type {
     IArtifact, IBeginArtifact, IDeleteDocument, IDocument, IDocumentKey,
     IFinishArtifact, IListDocuments, IPage, IPageRequest, IPersistenceCapabilities,
@@ -5,9 +7,12 @@ import type {
 } from "./persistence.types.js";
 
 /** Trusted backend contract, following the direct-store/remote-slot pattern of mcp-vault. */
-export interface IPersistenceStore {
+export interface IPersistenceStore extends IIndexedCollectionStore {
     readonly id: string;
-    getCapabilitiesAsync(signal?: AbortSignal): Promise<IPersistenceCapabilities>;
+    getCapabilitiesAsync(signal?: AbortSignal, target?: IPersistenceTarget): Promise<IPersistenceCapabilities>;
+    getCapabilitiesSnapshot?(target?: IPersistenceTarget): IPersistenceCapabilities;
+    getSupportAsync(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): Promise<IPersistenceOperationSupport>;
+    isSupport(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): Promise<boolean>;
     getAsync(request: IDocumentKey & { revision?: number }, context: IStoreContext): Promise<IDocument>;
     putAsync(request: IPutDocument, context: IStoreContext): Promise<IDocument>;
     listAsync(request: IListDocuments, context: IStoreContext): Promise<IPage<IDocument>>;
@@ -15,9 +20,9 @@ export interface IPersistenceStore {
     /** Adds a tombstone; does not purge history or files. */
     deleteAsync(request: IDeleteDocument, context: IStoreContext): Promise<IDocument>;
     beginArtifactAsync(request: IBeginArtifact, context: IStoreContext): Promise<IUpload>;
-    inspectUploadAsync(namespace: string, uploadId: string, context: IStoreContext): Promise<IUpload>;
+    inspectUploadAsync(namespace: string, uploadId: string, context: IStoreContext, target?: IPersistenceTarget): Promise<IUpload>;
     /** Stream bytes internally. The public endpoint must authenticate and authorize separately. */
-    writeArtifactAsync(request: { namespace: string; uploadId: string; bytes: AsyncIterable<Uint8Array> }, context: IStoreContext): Promise<void>;
+    writeArtifactAsync(request: IPersistenceTarget & { namespace: string; uploadId: string; bytes: AsyncIterable<Uint8Array> }, context: IStoreContext): Promise<void>;
     commitArtifactAsync(request: IFinishArtifact, context: IStoreContext): Promise<IArtifact>;
     abortArtifactAsync(request: IFinishArtifact, context: IStoreContext): Promise<void>;
     getArtifactAsync(request: IDocumentKey, context: IStoreContext): Promise<IArtifact>;

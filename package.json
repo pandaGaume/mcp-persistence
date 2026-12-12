@@ -29,7 +29,8 @@
     "docs/databases-and-vault.md",
     "docs/assets/logo.png",
     "docs/assets/mcp-broker-family.png",
-    "docs/indexed-collections.md"
+    "docs/indexed-collections.md",
+    "docs/operation-support.md"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.check.json",

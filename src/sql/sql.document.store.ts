@@ -1,12 +1,15 @@
+import { ToolSupport } from "@cyanmycelium/mcp-core";
+import { assertPersistenceTarget, normalizePersistenceOperation, operationSupportMap, type IPersistenceTarget, type IPersistenceOperationSupport, type PersistenceOperation } from "../contract/persistence.support.js";
+import type { ICollectionAppend, ICollectionAppendResult, ICollectionQuery, ICollectionPage, ICollectionGroups, ICollectionGroupPage, ICollectionKey, ICollectionFilter, ICollectionStatus, ICollectionPrune, ICollectionPruneResult } from "../contract/collections.types.js";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { IPersistenceStore } from "../contract/persistence.store.js";
-import type { IDocument, IDocumentKey, IPutDocument, IDeleteDocument, IListDocuments, IPageRequest, IPage, IStoreContext, IPurge } from "../contract/persistence.types.js";
+import type { IArtifact, IBeginArtifact, IFinishArtifact, IUpload, IPersistenceCapabilities, IDocument, IDocumentKey, IPutDocument, IDeleteDocument, IListDocuments, IPageRequest, IPage, IStoreContext, IPurge } from "../contract/persistence.types.js";
 import { PersistenceError } from "../contract/errors.js";
 import { canonical, digest, fail, integer, segment, text } from "../contract/validation.js";
 import type { ISqlSession, SqlConnect } from "./sql.connection.js";
 import { exact } from "../configuration/validation.js";
 
-export type IDocumentStore = Pick<IPersistenceStore, "getAsync" | "putAsync" | "deleteAsync" | "listAsync" | "listRevisionsAsync" | "purgeAsync">;
+export type IDocumentStore = IPersistenceStore;
 const MAX_BYTES = 1024 * 1024;
 const MAX_NAMESPACE_BYTES = 100 * 1024 ** 3;
 const RETENTION = 7 * 86400000;
@@ -16,7 +19,39 @@ export class SqlDocumentStore implements IDocumentStore {
     private key?: Buffer;
     private ready = false;
     private initializing?: Promise<void>;
-    constructor(readonly driver: "postgresql" | "mysql", private readonly connect: SqlConnect, private readonly retentionMs = Infinity) {}
+    readonly collectionsEnabled = false;
+    private closed = false;
+    constructor(readonly driver: "postgresql" | "mysql", private readonly connect: SqlConnect, private readonly retentionMs = Infinity, readonly databaseId = "default") { segment(databaseId); }
+    get id(): string { return this.driver + ":" + this.databaseId; }
+    private target(target?: IPersistenceTarget): void { assertPersistenceTarget(target === undefined ? undefined : { databaseId: target.databaseId }, this.databaseId); }
+    getCapabilitiesSnapshot(target?: IPersistenceTarget): IPersistenceCapabilities {
+        assertPersistenceTarget(target, this.databaseId);
+        const operations = operationSupportMap(this.databaseId, operation => {
+            if (["get", "list", "listRevisions", "delete"].includes(operation)) return ToolSupport.Full;
+            if (operation === "put") return { support: ToolSupport.Partial, reason: "document-references-only" };
+            if (operation === "purge.document") return Number.isFinite(this.retentionMs) ? { support: ToolSupport.Partial, reason: "retention-and-references" } : { support: ToolSupport.None, reason: "retention-disabled" };
+            return { support: ToolSupport.None, reason: "backend-unsupported" };
+        });
+        return { contract: "persistence.v1", durability: "server-configured", target: { databaseId: this.databaseId, driver: this.driver }, operations, collections: { supported: false }, limits: { maxDocumentBytes: MAX_BYTES, maxArtifactBytes: 0, maxReferences: 256, maxPageSize: 200, maxNamespaceBytes: MAX_NAMESPACE_BYTES, idempotencyRetentionSeconds: RETENTION / 1000 } };
+    }
+    async getCapabilitiesAsync(signal?: AbortSignal, target?: IPersistenceTarget): Promise<IPersistenceCapabilities> { signal?.throwIfAborted(); return this.getCapabilitiesSnapshot(target); }
+    async getSupportAsync(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): Promise<IPersistenceOperationSupport> { const name = normalizePersistenceOperation(operation); return (await this.getCapabilitiesAsync(signal, target)).operations![name]; }
+    async isSupport(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): Promise<boolean> { return (await this.getSupportAsync(operation, target, signal)).isSupport; }
+    private unsupported(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): never { normalizePersistenceOperation(operation); this.target(target); signal?.throwIfAborted(); return fail("operation_not_supported", "The selected SQL backend does not implement this operation"); }
+    async beginArtifactAsync(r: IBeginArtifact, c: IStoreContext): Promise<IUpload> { return this.unsupported("beginArtifact", r, c.signal); }
+    async inspectUploadAsync(_namespace: string, _uploadId: string, c: IStoreContext, target?: IPersistenceTarget): Promise<IUpload> { return this.unsupported("uploadAccess", target, c.signal); }
+    async commitArtifactAsync(r: IFinishArtifact, c: IStoreContext): Promise<IArtifact> { return this.unsupported("commitArtifact", r, c.signal); }
+    async abortArtifactAsync(r: IFinishArtifact, c: IStoreContext): Promise<void> { return this.unsupported("abortArtifact", r, c.signal); }
+    async getArtifactAsync(r: IDocumentKey, c: IStoreContext): Promise<IArtifact> { return this.unsupported("getArtifact", r, c.signal); }
+    async readArtifactAsync(r: IDocumentKey, c: IStoreContext): Promise<AsyncIterable<Uint8Array>> { return this.unsupported("readArtifact", r, c.signal); }
+    async writeArtifactAsync(r: IPersistenceTarget & { namespace: string; uploadId: string; bytes: AsyncIterable<Uint8Array> }, c: IStoreContext): Promise<void> { return this.unsupported("writeArtifact", r, c.signal); }
+    async appendEntriesAsync(r: ICollectionAppend, c: IStoreContext): Promise<ICollectionAppendResult> { return this.unsupported("collections.append", r, c.signal); }
+    async queryEntriesAsync(r: ICollectionQuery, c: IStoreContext): Promise<ICollectionPage> { return this.unsupported("collections.query", r, c.signal); }
+    async groupEntriesAsync(r: ICollectionGroups, c: IStoreContext): Promise<ICollectionGroupPage> { return this.unsupported("collections.groups", r, c.signal); }
+    async getCollectionStatusAsync(r: ICollectionKey & { filters?: readonly ICollectionFilter[] }, c: IStoreContext): Promise<ICollectionStatus> { return this.unsupported("collections.status", r, c.signal); }
+    async pruneEntriesAsync(r: ICollectionPrune, c: IStoreContext): Promise<ICollectionPruneResult> { return this.unsupported("collections.prune", r, c.signal); }
+    async closeAsync(): Promise<void> { this.closed = true; }
+
 
     private async initialize(db: ISqlSession): Promise<void> {
         if (this.ready) return;
@@ -37,6 +72,7 @@ export class SqlDocumentStore implements IDocumentStore {
         this.key = Buffer.from(key, "hex"); this.ready = true;
     }
     private async use<T>(context: IStoreContext, write: boolean, action: (db: ISqlSession) => Promise<T>): Promise<T> {
+        if (this.closed) fail("busy", "Store is closed");
         text(context.subject, 512); context.signal?.throwIfAborted();
         let db: ISqlSession | undefined;
         try {
@@ -68,7 +104,8 @@ export class SqlDocumentStore implements IDocumentStore {
         if (!rows[0]) fail("not_found", "Document revision not found");
         return JSON.parse(rows[0].document as string) as IDocument;
     }
-    getAsync(request: IDocumentKey & { revision?: number }, context: IStoreContext): Promise<IDocument> {
+    async getAsync(request: IDocumentKey & { revision?: number }, context: IStoreContext): Promise<IDocument> {
+        this.target(request);
         return this.use(context, false, async db => {
             const document = await this.read(db, request, request.revision);
             if (document.deleted && request.revision === undefined) fail("not_found", "Document is deleted");
@@ -76,6 +113,7 @@ export class SqlDocumentStore implements IDocumentStore {
         });
     }
     private async mutate<T>(method: string, request: { namespace: string; idempotencyKey: string }, context: IStoreContext, action: (db: ISqlSession) => Promise<T>): Promise<T> {
+        this.target(request as IPersistenceTarget);
         const namespace = segment(request.namespace), token = digest(text(request.idempotencyKey, 128));
         const scope = digest({ subject: text(context.subject, 512), namespace });
         const hash = digest({ method, request });
@@ -97,9 +135,11 @@ export class SqlDocumentStore implements IDocumentStore {
             return result;
         });
     }
-    putAsync(request: IPutDocument, context: IStoreContext): Promise<IDocument> {
+    async putAsync(request: IPutDocument, context: IStoreContext): Promise<IDocument> {
+        this.target(request);
         segment(request.namespace); segment(request.id); integer(request.expectedRevision); text(request.kind); text(request.schemaVersion);
         if (!Array.isArray(request.references) || request.references.length > 256) fail("invalid_request", "Invalid document references");
+        if (request.references.some(reference => reference?.type === "artifact")) this.unsupported("getArtifact", request, context.signal);
         if (Buffer.byteLength(canonical(request)) > MAX_BYTES) fail("quota_exceeded", "Document request exceeds 1 MiB");
         return this.mutate("put", request, context, async db => {
             let previous: IDocument | undefined;
@@ -108,7 +148,7 @@ export class SqlDocumentStore implements IDocumentStore {
             for (const reference of request.references) {
                 exact(reference, reference.type === "document" ? ["type", "namespace", "id", "revision"] : ["type", "namespace", "id"]);
                 segment(reference.namespace); segment(reference.id);
-                if (reference.type === "artifact") fail("unsupported_format", "SQL documents cannot reference local artifacts");
+                if (reference.type === "artifact") fail("operation_not_supported", "SQL documents cannot reference local artifacts");
                 if (reference.type !== "document") fail("invalid_request", "Invalid reference type");
                 const target = await this.read(db, reference, integer(reference.revision, 1));
                 if (target.deleted) fail("not_found", "Referenced document is deleted");
@@ -125,7 +165,8 @@ export class SqlDocumentStore implements IDocumentStore {
             if (ref.type === "document") await db.query("INSERT INTO mcp_persistence_references (source_namespace,source_id,source_revision,target_namespace,target_id,target_revision) VALUES (?,?,?,?,?,?)", [document.namespace, document.id, document.revision, ref.namespace, ref.id, ref.revision]);
         }
     }
-    deleteAsync(request: IDeleteDocument, context: IStoreContext): Promise<IDocument> {
+    async deleteAsync(request: IDeleteDocument, context: IStoreContext): Promise<IDocument> {
+        this.target(request);
         integer(request.expectedRevision, 1);
         return this.mutate("delete", request, context, async db => {
             const current = await this.read(db, request);
@@ -149,11 +190,12 @@ export class SqlDocumentStore implements IDocumentStore {
             return value.last;
         } catch { fail("invalid_request", "Invalid or expired pagination cursor"); }
     }
-    listAsync(request: IListDocuments, context: IStoreContext): Promise<IPage<IDocument>> {
+    async listAsync(request: IListDocuments, context: IStoreContext): Promise<IPage<IDocument>> {
+        this.target(request);
         const namespace = segment(request.namespace), limit = integer(request.limit ?? 50, 1, 200);
         if (request.kind !== undefined) text(request.kind);
         if (request.includeDeleted !== undefined && typeof request.includeDeleted !== "boolean") fail("invalid_request", "Invalid includeDeleted flag");
-        const binding = digest({ subject: context.subject, namespace, kind: request.kind ?? null, deleted: request.includeDeleted ?? false, method: "list" });
+        const binding = digest({ databaseId: this.databaseId, subject: context.subject, namespace, kind: request.kind ?? null, deleted: request.includeDeleted ?? false, method: "list" });
         return this.use(context, false, async db => {
             const last = this.after(request.cursor, binding);
             const rows = await db.query(`SELECT r.document FROM mcp_persistence_revisions r JOIN (SELECT id,MAX(revision) AS head FROM mcp_persistence_revisions WHERE namespace=? GROUP BY id) h ON r.id=h.id AND r.revision=h.head WHERE r.namespace=? AND r.id>?${request.includeDeleted ? "" : " AND r.deleted=0"}${request.kind === undefined ? "" : " AND r.kind=?"} ORDER BY r.id LIMIT ${limit + 1}`, [namespace, namespace, last ?? "", ...(request.kind === undefined ? [] : [request.kind])]);
@@ -161,9 +203,10 @@ export class SqlDocumentStore implements IDocumentStore {
             return { items, ...(rows.length > limit ? { nextCursor: this.cursor(binding, items.at(-1)!.id) } : {}) };
         });
     }
-    listRevisionsAsync(request: IDocumentKey & IPageRequest, context: IStoreContext): Promise<IPage<IDocument>> {
+    async listRevisionsAsync(request: IDocumentKey & IPageRequest, context: IStoreContext): Promise<IPage<IDocument>> {
+        this.target(request);
         const namespace = segment(request.namespace), id = segment(request.id), limit = integer(request.limit ?? 50, 1, 200);
-        const binding = digest({ subject: context.subject, namespace, id, method: "revisions" });
+        const binding = digest({ databaseId: this.databaseId, subject: context.subject, namespace, id, method: "revisions" });
         return this.use(context, false, async db => {
             await this.read(db, { namespace, id });
             const last = this.after(request.cursor, binding);
@@ -173,7 +216,9 @@ export class SqlDocumentStore implements IDocumentStore {
         });
     }
     async purgeAsync(request: IPurge, context: IStoreContext): Promise<void> {
-        if (request.target.type !== "document") fail("unsupported_format", "SQL storage supports document revisions");
+        this.target(request);
+        if (request.target.type !== "document") this.unsupported("purge.artifact", request, context.signal);
+        if (!Number.isFinite(this.retentionMs)) fail("retention_blocked", "Document purge is disabled by the retention policy");
         const target = request.target;
         await this.mutate("purge", request, context, async db => {
             const key = { namespace: request.namespace, id: segment(target.id) }, revision = integer(target.revision, 1);

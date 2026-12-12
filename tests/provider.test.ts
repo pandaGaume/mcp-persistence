@@ -20,10 +20,10 @@ describe("provider entry point", () => {
         const child = spawnSync(process.execPath, ["dist/provider/main.js"], { cwd: process.cwd(), env, encoding: "utf8" });
         expect(child.status).toBe(1); expect(child.stderr).toContain("Production requires"); expect(child.stderr).not.toContain("DEV:");
     });
-    it("starts an explicitly open loopback development environment", async () => {
+    it("starts an explicitly open loopback development environment on a configured slot", async () => {
         const brokerPort = await port(), transferPort = await port();
         const devRoot = mkdtempSync(join(tmpdir(), "mcp-persistence-dev-"));
-        const child = spawn(process.execPath, ["dist/provider/main.js", "--dev"], { cwd: process.cwd(), windowsHide: true, env: { ...process.env, MCP_PERSISTENCE_BROKER_URL: `http://127.0.0.1:${brokerPort}`, MCP_PERSISTENCE_TRANSFER_PORT: String(transferPort), MCP_PERSISTENCE_DATA: devRoot, MCP_PERSISTENCE_ALLOW_FILE_SYNC_ONLY: process.platform === "win32" ? "1" : "0" } });
+        const child = spawn(process.execPath, ["dist/provider/main.js", "--dev"], { cwd: process.cwd(), windowsHide: true, env: { ...process.env, MCP_PERSISTENCE_SLOT: "persistence-dev", MCP_PERSISTENCE_BROKER_URL: `http://127.0.0.1:${brokerPort}`, MCP_PERSISTENCE_TRANSFER_PORT: String(transferPort), MCP_PERSISTENCE_DATA: devRoot, MCP_PERSISTENCE_ALLOW_FILE_SYNC_ONLY: process.platform === "win32" ? "1" : "0" } });
         let output = "";
         let client: McpClient | undefined;
         try {
@@ -32,7 +32,7 @@ describe("provider entry point", () => {
                 child.stderr.on("data", chunk => { output += String(chunk); if (output.includes("transfer endpoint on loopback")) { clearTimeout(timer); resolve(); } });
                 child.once("exit", code => { clearTimeout(timer); reject(new Error(`Dev exited ${code}: ${output}`)); });
             });
-            client = new McpClient({ name: "dev-test", version: "1" }, new StreamableHttpTransport(`http://127.0.0.1:${brokerPort}/persistence/mcp`), 5000);
+            client = new McpClient({ name: "dev-test", version: "1" }, new StreamableHttpTransport(`http://127.0.0.1:${brokerPort}/persistence-dev/mcp`), 5000);
             await client.connect();
             const local = await client.callTool("persistence.server.get", { id: "local" });
             expect(local.structuredContent).toMatchObject({ id: "local", driver: "sqlite", managed: true });

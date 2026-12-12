@@ -1,6 +1,6 @@
-# Contrat MCP persistence.v1, révision 3
+# Contrat MCP persistence.v1, révision 4 (non publiée)
 
-La révision 3 ajoute les [collections indexées optionnelles](indexed-collections.md), sans changer la sémantique des documents et artefacts existants. Cette extension fait partie de la version 0.4.0 préparée dans ce dépôt ; sa disponibilité sur npm dépend de la publication par le workflow de release.
+La révision 3 publiée dans npm 0.4.0 ajoute les [collections indexées optionnelles](indexed-collections.md). La révision 4 en développement unifie le support par opération et cible, ainsi que le catalogue natif Core par instance. Lire [le contrat de support](operation-support.md). Aucune nouvelle publication npm n’est impliquée.
 
 Ce document et [contracts/persistence.v1.json](../contracts/persistence.v1.json) constituent le contrat pour développer les clients indépendamment du backend. Le manifeste JSON fournit les schémas complets `inputSchema` et `outputSchema` de `tools/list`, les ressources, templates et routes de transfert. Les définitions TypeScript se trouvent dans [src/contract/](../src/contract/).
 
@@ -82,11 +82,12 @@ La révision 2 ajoute les déclarations de serveurs/bases, les références vaul
 
 `credentialsRef` vaut `{slot,path,version?}`. Les champs secrets, DSN et propriétés inconnues sont refusés. Les déclarations exigent `persistence.configure` ; les lectures exigent `persistence.read`. Les templates supplémentaires sont `persistence://servers/{id}`, `persistence://databases/{id}` et `persistence://databases/{databaseId}/documents/{namespace}/{id}`, avec `/revisions/{revision}` pour la dernière forme.
 
-Tous les résultats ci-dessous désignent structuredContent. `namespace` est requis pour les outils de données, sauf capabilities. Les champs suivis de `?` sont optionnels.
+Tous les résultats ci-dessous désignent structuredContent. `namespace` est requis pour les outils de données, sauf capabilities et isSupport. Les champs suivis de `?` sont optionnels.
 
 | Outil | Arguments | Résultat |
 |---|---|---|
-| `persistence.capabilities` | `{}` | `{contract:"persistence.v1",durability,limits}` |
+| `persistence.capabilities` | `databaseId?` | `{contract:"persistence.v1",durability,limits,target?,operations?}` |
+| `persistence.isSupport` | `operation,databaseId?` | `{operation,databaseId,isSupport,support,reason?}` |
 | `persistence.get` | `namespace,id,revision?` | `Document` |
 | `persistence.put` | `namespace,id,kind,schemaVersion,payload,references,expectedRevision,idempotencyKey` | nouvelle `Document` |
 | `persistence.list` | `namespace,kind?,includeDeleted?,limit?,cursor?` | `Page<Document>` |
@@ -101,7 +102,7 @@ Tous les résultats ci-dessous désignent structuredContent. `namespace` est req
 
 `purge.target` vaut `{type:"document",id,revision}` ou `{type:"artifact",id}`. La tête courante d'un document ne peut pas être purgée. L'assemblage CLI garde une rétention infinie, donc la purge y reste désactivée même avec un droit admin ; un assemblage bibliothèque peut définir une durée finie.
 
-`capabilities.limits` contient `maxDocumentBytes`, `maxArtifactBytes`, `maxReferences`, `maxPageSize`, `maxNamespaceBytes`, `idempotencyRetentionSeconds`. `durability` vaut `file-and-directory-sync`, ou `file-sync` avec l'option explicite correspondante. Lire ces limites au démarrage ; ne pas les déduire du nom du backend.
+`capabilities.limits` contient `maxDocumentBytes`, `maxArtifactBytes`, `maxReferences`, `maxPageSize`, `maxNamespaceBytes`, `idempotencyRetentionSeconds`. `durability` vaut `file-and-directory-sync`, `file-sync` avec l'option explicite correspondante, ou `server-configured` pour SQL sans promesse implicite sur les réglages du serveur. Lire ces limites au démarrage ; ne pas les déduire du nom du backend.
 
 ## Sauvegarder un checkpoint
 
@@ -182,6 +183,7 @@ resources/read renvoie le JSON dans `contents[].text`, suivant l'enveloppe MCP s
 | `transfer_incomplete` | terminer ou recommencer le transfert avant commit |
 | `integrity_error` | ne pas publier/restaurer le contenu, vérifier les hashes |
 | `invalid_request` | corriger les arguments selon le manifeste |
+| `operation_not_supported` | vérifier le support effectif de cette opération et de cette cible |
 | `unsupported_format` | utiliser une fonctionnalité ou un stockage pris en charge |
 | `retention_blocked` | conserver la cible ou retirer les références historiques par une procédure autorisée |
 | `busy` | réessayer avec délai borné et même clé pour une mutation |

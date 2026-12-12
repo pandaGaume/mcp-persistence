@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Unify SQLite, SQL and remote clients behind operation and target support with Core ToolSupport, explicit unsupported operations and target-bound cursors.
+- Adapt each instance catalog and schema limits through native Core behavior/grammar hooks, with initialization and catalog-change notification; keep Core unchanged and omit per-request grammar rewriting.
+- Add separate-process SQLite/PostgreSQL/MySQL validation using the existing isolated SQL CI services; make the CLI slot configurable.
+
 ## 0.4.0 - 2026-12-12
 
 - Add optional generic indexed collections to the local SQLite backend, with atomic batch append, indexed query/groups, scoped status and bounded retention pruning.

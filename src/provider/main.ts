@@ -6,7 +6,7 @@ import { SqlitePersistenceStore } from "../sqlite/sqlite.persistence.store.js";
 import { PersistenceBehavior } from "../server/persistence.behavior.js";
 import { buildPersistenceDeclaration } from "../server/declaration.js";
 import { createArtifactTransferServer } from "./artifact.http.js";
-import { integer } from "../contract/validation.js";
+import { integer, segment } from "../contract/validation.js";
 import { SqlitePersistenceRegistry } from "../configuration/sqlite.registry.js";
 import { BrokerVaultCredentialsResolver } from "../vault/credentials.resolver.js";
 import { PersistenceDatabaseRouter } from "../sql/database.router.js";
@@ -17,6 +17,8 @@ async function main(): Promise<void> {
     const dev = process.argv.includes("--dev");
     if (process.argv.slice(2).some(arg => arg !== "--dev")) throw new Error("Usage: mcp-persistence [--dev]");
     const root = process.env.MCP_PERSISTENCE_RESOURCE_ROOT ?? "/local/persistence";
+    const slot = segment(process.env.MCP_PERSISTENCE_SLOT ?? "persistence");
+    if (slot === "_all" || slot === "_broker") throw new Error("The persistence slot must not use a broker-reserved name");
     const brokerBase = process.env.MCP_PERSISTENCE_BROKER_URL ?? "http://127.0.0.1:3000";
     const brokerUrl = new URL(brokerBase);
     if (!["http:", "https:"].includes(brokerUrl.protocol) || brokerUrl.username || brokerUrl.password || brokerUrl.pathname !== "/" || brokerUrl.search || brokerUrl.hash) throw new Error("Broker URL must be an HTTP(S) origin without credentials");
@@ -59,19 +61,21 @@ async function main(): Promise<void> {
             slot: process.env.MCP_PERSISTENCE_VAULT_SLOT ?? "vault",
             prefixes: [process.env.MCP_PERSISTENCE_VAULT_PREFIX ?? "persistence"],
         });
-        const ws = new URL("/provider/persistence", brokerUrl); ws.protocol = brokerUrl.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new URL("/provider/" + encodeURIComponent(slot), brokerUrl); ws.protocol = brokerUrl.protocol === "https:" ? "wss:" : "ws:";
         const transport = new DirectTransport(ws.toString(), dev ? { aggregate: true } : { secret });
         const guard = dev ? openGuard() : new BrokerAccessGuard(transport.broker);
         const targets: ISqlTarget[] = JSON.parse(process.env.MCP_PERSISTENCE_SQL_TARGETS ?? "[]") as ISqlTarget[];
         if (!Array.isArray(targets) || targets.some(t => !t || !["postgresql", "mysql"].includes(t.driver) || typeof t.host !== "string" || !t.host || !Number.isInteger(t.port) || t.port < 1 || t.port > 65535 || (t.allowPlaintext !== undefined && typeof t.allowPlaintext !== "boolean"))) throw new Error("Invalid MCP_PERSISTENCE_SQL_TARGETS operator allowlist");
         const databases = new PersistenceDatabaseRouter(registry, credentials, targets);
-        server = new McpServerBuilder().withName("persistence").withTransport(transport).withGrammarResolver(() => `default:${process.env.MCP_PERSISTENCE_LOCALE === "fr" ? "fr" : "en"}`).register(new PersistenceBehavior(store, guard, { namespace: root, registry, credentials, databases })).build();
+        const behavior = new PersistenceBehavior(store, guard, { namespace: root, registry, credentials, databases });
+        await behavior.initializeAsync();
+        server = new McpServerBuilder().withName(slot).withTransport(transport).withGrammarResolver(() => `default:${process.env.MCP_PERSISTENCE_LOCALE === "fr" ? "fr" : "en"}`).register(behavior).build();
         await server.start();
         if (!dev) {
             const declaration = await transport.broker.declare(buildPersistenceDeclaration({ version: "1", namespace: root }));
             if (!declaration.accepted) throw new Error("Broker refused the persistence declaration");
         }
-        http = createArtifactTransferServer({ store, brokerMcpUrl: new URL("/persistence/mcp", brokerUrl).toString(), dev });
+        http = createArtifactTransferServer({ store, brokerMcpUrl: new URL("/" + encodeURIComponent(slot) + "/mcp", brokerUrl).toString(), dev });
         const port = integer(Number(process.env.MCP_PERSISTENCE_TRANSFER_PORT ?? 3001), 1, 65535);
         await new Promise<void>((resolve, reject) => { http!.once("error", reject); http!.listen(port, "127.0.0.1", resolve); });
         console.error(`[persistence] ${dev ? "DEV" : "broker-authorized"} provider started; transfer endpoint on loopback:${port}`);

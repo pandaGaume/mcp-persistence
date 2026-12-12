@@ -1,7 +1,8 @@
+import type { IPersistenceTarget } from "./persistence.support.js";
 import type { Json, IStoreContext } from "./persistence.types.js";
 
 export type CollectionScalar = string | number | boolean;
-export interface ICollectionKey { namespace: string; collection: string }
+export interface ICollectionKey extends IPersistenceTarget { namespace: string; collection: string }
 export interface ICollectionEntryInput {
     id: string;
     sortKey: string;
