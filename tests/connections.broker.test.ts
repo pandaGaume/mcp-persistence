@@ -144,7 +144,8 @@ describe("registry and sealed vault through a real broker", () => {
                 expect(page.nextCursor).toBeTruthy();
                 expect((await operator.listAsync({ databaseId, namespace: source.namespace, limit: 1, cursor: page.nextCursor }, context)).items[0]!.id).not.toBe(page.items[0]!.id);
                 await expect(operator.listAsync({ databaseId, namespace: "other", cursor: page.nextCursor }, context)).rejects.toMatchObject({ code: "invalid_request" });
-                await expect(operator.purgeAsync({ databaseId, namespace: source.namespace, target: { type: "document", id: source.id, revision: 1 }, idempotencyKey: randomUUID() }, context)).rejects.toMatchObject({ code: "retention_blocked" });
+                expect(await operator.isSupport("purge.document", { databaseId })).toBe(false);
+                await expect(operator.purgeAsync({ databaseId, namespace: source.namespace, target: { type: "document", id: source.id, revision: 1 }, idempotencyKey: randomUUID() }, context)).rejects.toThrow("MCP error -32602: Unknown tool: persistence.purge");
                 await vault.shareAsync({ path: `persistence/${driver}`, audiences: [] });
                 const blocked = put(databaseId);
                 await expect(operator.putAsync(blocked, context)).rejects.toMatchObject({ code: "policy_denied" });
