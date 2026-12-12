@@ -1,3 +1,4 @@
+import type { IPersistenceTarget, PersistenceOperationSupportMap } from "./persistence.support.js";
 /** persistence.v1 documents and immutable artifacts. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface IDocumentKey { namespace: string; id: string; databaseId?: string }
@@ -35,7 +36,7 @@ export interface IArtifact {
     createdAt: string;
     provenance: Json;
 }
-export interface IBeginArtifact extends IMutation {
+export interface IBeginArtifact extends IMutation, IPersistenceTarget {
     namespace: string;
     mimeType: string;
     size: number;
@@ -44,7 +45,7 @@ export interface IBeginArtifact extends IMutation {
 }
 /** No physical path or reusable bearer ticket in persisted/replayed store results. */
 export interface IUpload { namespace: string; artifactId: string; uploadId: string; expiresAt: string }
-export interface IFinishArtifact extends IMutation { namespace: string; uploadId: string }
+export interface IFinishArtifact extends IMutation, IPersistenceTarget { namespace: string; uploadId: string }
 export interface IPurge extends IMutation {
     namespace: string;
     databaseId?: string;
@@ -55,7 +56,9 @@ export interface IStoreContext { readonly subject: string; readonly signal?: Abo
 export interface IPersistenceCapabilities {
     collections?: import("./collections.types.js").ICollectionCapabilities;
     contract: "persistence.v1";
-    durability: "file-sync" | "file-and-directory-sync";
+    target?: { databaseId: string; driver: string };
+    operations?: PersistenceOperationSupportMap;
+    durability: "file-sync" | "file-and-directory-sync" | "server-configured";
     limits: {
         maxDocumentBytes: number;
         maxArtifactBytes: number;

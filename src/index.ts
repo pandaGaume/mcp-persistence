@@ -15,3 +15,5 @@ export { PersistenceDatabaseRouter, type IDatabaseRouter } from "./sql/database.
 export { sqlConnector, type ISqlTarget, type ISqlSession, type SqlConnect } from "./sql/sql.connection.js";
 
 export * from "./contract/collections.types.js";
+
+export * from "./contract/persistence.support.js";

@@ -1,3 +1,5 @@
+import { ToolSupport } from "@cyanmycelium/mcp-core";
+import { assertPersistenceTarget, normalizePersistenceOperation, operationSupportMap, type IPersistenceTarget, type IPersistenceOperationSupport, type PersistenceOperation } from "../contract/persistence.support.js";
 import { createRequire } from "node:module";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
@@ -123,7 +125,8 @@ export class SqlitePersistenceStore implements IPersistenceStore, IIndexedCollec
         if (this.closed) fail("busy", "Store is closed");
         text(context.subject, 512); context.signal?.throwIfAborted();
     }
-    private key(key: IDocumentKey): void { segment(key.namespace); segment(key.id); }
+    private target(target: IPersistenceTarget): void { assertPersistenceTarget({ databaseId: target.databaseId }); }
+    private key(key: IDocumentKey): void { this.target(key); segment(key.namespace); segment(key.id); }
     private quota(namespace: string): void {
         const collectionSql = this.collectionTables
             ? "+COALESCE((SELECT SUM(bytes) FROM collection_entries WHERE ns=?),0)+COALESCE((SELECT COUNT(*)*256 FROM collection_stats WHERE ns=?),0)"
@@ -134,7 +137,7 @@ export class SqlitePersistenceStore implements IPersistenceStore, IIndexedCollec
         if (Number(row.total) > this.limits.maxNamespaceBytes) fail("quota_exceeded", "Namespace storage quota exceeded");
     }
     private mutation<T>(method: string, request: { namespace: string; idempotencyKey: string }, context: IStoreContext, action: () => T): T {
-        this.check(context); segment(request.namespace); text(request.idempotencyKey, 128);
+        this.target(request as IPersistenceTarget); this.check(context); segment(request.namespace); text(request.idempotencyKey, 128);
         const fingerprint = digest({ method, request });
         this.expireUploads(); this.collectGarbage();
         this.db.exec("BEGIN IMMEDIATE");
@@ -156,19 +159,29 @@ export class SqlitePersistenceStore implements IPersistenceStore, IIndexedCollec
             throw error;
         }
     }
-    async getCapabilitiesAsync(): Promise<IPersistenceCapabilities> {
-        return { contract: "persistence.v1", limits: { ...this.limits }, durability: this.fileSyncOnly ? "file-sync" : "file-and-directory-sync", collections: this.indexed ? { supported: true, contract: "persistence.collections.v1", limits: { ...this.indexed.limits }, retentionMs: this.indexed.retentionMs, cardinalityLimits: { ...this.indexed.cardinalityLimits } } : { supported: false } };
+    getCapabilitiesSnapshot(target?: IPersistenceTarget): IPersistenceCapabilities {
+        assertPersistenceTarget(target);
+        const operations = operationSupportMap("default", operation => {
+            if (["collections.append", "collections.query", "collections.groups", "collections.status", "collections.prune"].includes(operation)) return this.indexed ? ToolSupport.Full : { support: ToolSupport.None, reason: "collections-disabled" };
+            if (["purge.document", "purge.artifact"].includes(operation)) return Number.isFinite(this.retentionMs) ? { support: ToolSupport.Partial, reason: "retention-and-references" } : { support: ToolSupport.None, reason: "retention-disabled" };
+            if (["get", "put", "list", "listRevisions", "delete", "beginArtifact", "commitArtifact", "abortArtifact", "getArtifact", "uploadAccess", "readArtifact", "writeArtifact"].includes(operation)) return ToolSupport.Full;
+            return { support: ToolSupport.None, reason: "backend-unsupported" };
+        });
+        return { contract: "persistence.v1", target: { databaseId: "default", driver: "sqlite" }, operations, limits: { ...this.limits }, durability: this.fileSyncOnly ? "file-sync" : "file-and-directory-sync", collections: this.indexed ? { supported: true, contract: "persistence.collections.v1", limits: { ...this.indexed.limits }, retentionMs: this.indexed.retentionMs, cardinalityLimits: { ...this.indexed.cardinalityLimits } } : { supported: false } };
     }
-    private collectionStore(context: IStoreContext): SqliteIndexedCollections {
-        this.check(context);
-        if (!this.indexed) fail("unsupported_format", "Indexed collections are not enabled for this backend");
+    async getCapabilitiesAsync(signal?: AbortSignal, target?: IPersistenceTarget): Promise<IPersistenceCapabilities> { signal?.throwIfAborted(); return this.getCapabilitiesSnapshot(target); }
+    async getSupportAsync(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): Promise<IPersistenceOperationSupport> { const name = normalizePersistenceOperation(operation); return (await this.getCapabilitiesAsync(signal, target)).operations![name]; }
+    async isSupport(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): Promise<boolean> { return (await this.getSupportAsync(operation, target, signal)).isSupport; }
+    private collectionStore(context: IStoreContext, target: IPersistenceTarget): SqliteIndexedCollections {
+        this.target(target); this.check(context);
+        if (!this.indexed) fail("operation_not_supported", "Indexed collections are not enabled for this backend");
         return this.indexed;
     }
-    appendEntriesAsync(r: ICollectionAppend, c: IStoreContext): Promise<ICollectionAppendResult> { return this.collectionStore(c).append(r, c); }
-    queryEntriesAsync(r: ICollectionQuery, c: IStoreContext): Promise<ICollectionPage> { return this.collectionStore(c).query(r, c); }
-    groupEntriesAsync(r: ICollectionGroups, c: IStoreContext): Promise<ICollectionGroupPage> { return this.collectionStore(c).groups(r, c); }
-    getCollectionStatusAsync(r: ICollectionKey & { filters?: readonly import("../contract/collections.types.js").ICollectionFilter[] }, c: IStoreContext): Promise<ICollectionStatus> { return this.collectionStore(c).status(r, c); }
-    pruneEntriesAsync(r: ICollectionPrune, c: IStoreContext): Promise<ICollectionPruneResult> { return this.collectionStore(c).prune(r, c); }
+    appendEntriesAsync(r: ICollectionAppend, c: IStoreContext): Promise<ICollectionAppendResult> { return this.collectionStore(c, r).append(r, c); }
+    queryEntriesAsync(r: ICollectionQuery, c: IStoreContext): Promise<ICollectionPage> { return this.collectionStore(c, r).query(r, c); }
+    groupEntriesAsync(r: ICollectionGroups, c: IStoreContext): Promise<ICollectionGroupPage> { return this.collectionStore(c, r).groups(r, c); }
+    getCollectionStatusAsync(r: ICollectionKey & { filters?: readonly import("../contract/collections.types.js").ICollectionFilter[] }, c: IStoreContext): Promise<ICollectionStatus> { return this.collectionStore(c, r).status(r, c); }
+    pruneEntriesAsync(r: ICollectionPrune, c: IStoreContext): Promise<ICollectionPruneResult> { return this.collectionStore(c, r).prune(r, c); }
     private document(key: IDocumentKey, revision?: number): IDocument {
         this.key(key);
         if (revision !== undefined) integer(revision, 1);
@@ -232,7 +245,7 @@ export class SqlitePersistenceStore implements IPersistenceStore, IIndexedCollec
     private pageAfter: string | number = "";
     private pageLimit = 50;
     async listAsync(request: IListDocuments, context: IStoreContext): Promise<IPage<IDocument>> {
-        this.check(context); segment(request.namespace);
+        this.target(request); this.check(context); segment(request.namespace);
         if (request.kind !== undefined) text(request.kind);
         if (request.includeDeleted !== undefined && typeof request.includeDeleted !== "boolean") fail("invalid_request", "Invalid deleted filter");
         return this.page(request, { method: "list", ns: request.namespace, kind: request.kind ?? null, deleted: request.includeDeleted ?? false, subject: context.subject }, () =>
@@ -271,11 +284,13 @@ export class SqlitePersistenceStore implements IPersistenceStore, IIndexedCollec
         const row = this.db.prepare("SELECT * FROM uploads WHERE ns=? AND id=? AND subject=?").get(namespace, id, context.subject);
         if (!row || Number(row.expires) <= Date.now()) fail("not_found", "Upload not found or expired"); return row;
     }
-    async inspectUploadAsync(namespace: string, uploadId: string, context: IStoreContext): Promise<IUpload> {
+    async inspectUploadAsync(namespace: string, uploadId: string, context: IStoreContext, target?: IPersistenceTarget): Promise<IUpload> {
+        assertPersistenceTarget(target);
         const row = this.upload(namespace, uploadId, context);
         return { namespace, uploadId, artifactId: String(row.artifact), expiresAt: new Date(Number(row.expires)).toISOString() };
     }
-    async writeArtifactAsync(request: { namespace: string; uploadId: string; bytes: AsyncIterable<Uint8Array> }, context: IStoreContext): Promise<void> {
+    async writeArtifactAsync(request: IPersistenceTarget & { namespace: string; uploadId: string; bytes: AsyncIterable<Uint8Array> }, context: IStoreContext): Promise<void> {
+        this.target(request);
         const row = this.upload(request.namespace, request.uploadId, context);
         if (this.active.has(request.uploadId) || row.state !== "pending") fail("busy", "Upload is already writing or complete");
         this.active.add(request.uploadId);

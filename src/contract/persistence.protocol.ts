@@ -1,4 +1,6 @@
 /** Backend-independent wire contract. Generate contracts/persistence.v1.json from these definitions. */
+import { PERSISTENCE_OPERATIONS } from "./persistence.support.js";
+
 type Schema = Record<string, unknown>;
 const string: Schema = { type: "string", minLength: 1, maxLength: 256 };
 const segment: Schema = { type: "string", pattern: "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$", maxLength: 128 };
@@ -15,7 +17,7 @@ const finish = { namespace: segment, uploadId: segment, idempotencyKey: key };
 const metadata = { revision, managed: { type: "boolean" }, createdAt: date, updatedAt: date };
 const server = { id: segment, driver: segment, host: { type: "string", minLength: 1, maxLength: 253 }, port: { type: "integer", minimum: 1, maximum: 65535 }, credentialsRef: ref("VaultSecretReference") };
 const database = { id: segment, serverId: segment, name: segment, credentialsRef: ref("VaultSecretReference") };
-const errorCodes = ["not_found", "revision_conflict", "idempotency_conflict", "policy_denied", "quota_exceeded", "transfer_incomplete", "integrity_error", "invalid_request", "unsupported_format", "retention_blocked", "busy", "store_unavailable"];
+const errorCodes = ["not_found", "revision_conflict", "idempotency_conflict", "policy_denied", "quota_exceeded", "transfer_incomplete", "integrity_error", "invalid_request", "unsupported_format", "retention_blocked", "busy", "store_unavailable", "operation_not_supported"];
 export const PERSISTENCE_DEFINITIONS: Record<string, Schema> = {
     Json: { anyOf: [{ type: "null" }, { type: "boolean" }, { type: "number" }, { type: "string" }, { type: "array", items: ref("Json") }, { type: "object", additionalProperties: ref("Json") }] },
     Reference: { oneOf: [object({ type: { const: "document" }, ...location, revision }), object({ type: { const: "artifact" }, ...location })] },
@@ -49,6 +51,16 @@ const cardinalityLimits = { type: "object", maxProperties: 32, additionalPropert
 PERSISTENCE_DEFINITIONS.CollectionCapabilities = { oneOf: [object({ supported: { const: false } }), object({ supported: { const: true }, contract: { const: "persistence.collections.v1" }, retentionMs: { type: ["integer","null"], minimum: 1 }, limits: collectionLimits, cardinalityLimits })] };
 const originalCaps = PERSISTENCE_DEFINITIONS.Capabilities! as { properties: Record<string, Schema> };
 originalCaps.properties.collections = ref("CollectionCapabilities");
+PERSISTENCE_DEFINITIONS.OperationSupport = object({
+    operation: { enum: [...PERSISTENCE_OPERATIONS] }, databaseId: segment,
+    isSupport: { type: "boolean" }, support: { enum: ["full", "partial", "planned", "none"] },
+    reason: { type: "string", maxLength: 512 },
+}, ["operation", "databaseId", "isSupport", "support"]);
+originalCaps.properties.target = object({ databaseId: segment, driver: segment });
+originalCaps.properties.operations = object(Object.fromEntries(PERSISTENCE_OPERATIONS.map(operation => [operation, ref("OperationSupport")])));
+originalCaps.properties.durability = { enum: ["file-sync", "file-and-directory-sync", "server-configured"] };
+(originalCaps.properties.limits as { properties: Record<string, Schema> }).properties.maxArtifactBytes = { type: "integer", minimum: 0 };
+
 PERSISTENCE_DEFINITIONS.CollectionInput = object({ id: string, sortKey: string, payload: ref("Json"), indexes });
 PERSISTENCE_DEFINITIONS.CollectionEntry = object({ id: string, sortKey: string, sequence: revision, storedAtMs: expectedRevision, payloadHash: { type: "string", pattern: "^[a-f0-9]{64}$" }, indexes, payload: ref("Json") }, ["id","sortKey","sequence","storedAtMs","payloadHash","indexes"]);
 PERSISTENCE_DEFINITIONS.CollectionAppendResult = object({ accepted: expectedRevision, duplicates: expectedRevision, sequence: expectedRevision });
@@ -59,8 +71,9 @@ PERSISTENCE_DEFINITIONS.CollectionStatus = object({ supported: { const: true }, 
 PERSISTENCE_DEFINITIONS.CollectionPruneResult = object({ deleted: expectedRevision, hasMore: { type: "boolean" } });
 
 export const PERSISTENCE_TOOL_DESCRIPTIONS: Record<string, string> = {
-    capabilities: "Read protocol limits and durability guarantees.",
-    "collections.append": "Atomically append immutable indexed entries as a bounded batch. Requires an enabled local SQLite collections backend.",
+    capabilities: "Read effective operations, protocol limits and durability for the selected target.",
+    isSupport: "Check effective support for one operation and target. Support does not grant authorization or prove backend availability.",
+    "collections.append": "Atomically append immutable indexed entries as a bounded batch on a target that supports collections.append.",
     "collections.query": "Query a bounded indexed collection page, with a signed admission snapshot cursor or a batch id lookup.",
     "collections.groups": "Read bounded distinct index groups, counts and string time-index bounds without replaying payload history.",
     "collections.status": "Read effective durability, retention, quotas and collection-local or filtered-retained counters.",
@@ -81,7 +94,8 @@ export const PERSISTENCE_TOOL_DESCRIPTIONS: Record<string, string> = {
     "credentials.check": "Resolve a configured vault reference with the persistence service identity. Return availability and version, never secret content. This does not connect to a database.",
 };
 const inputs: Record<string, { input: ReturnType<typeof object>; result: string }> = {
-    capabilities: { input: object({}), result: "Capabilities" },
+    capabilities: { input: object({ databaseId: segment }, []), result: "Capabilities" },
+    isSupport: { input: object({ operation: { enum: [...PERSISTENCE_OPERATIONS] }, databaseId: segment }, ["operation"]), result: "OperationSupport" },
     "collections.append": { input: object({ ...collectionKey, entries: { type: "array", minItems: 1, maxItems: 1000, items: ref("CollectionInput") }, idempotencyKey: key }), result: "CollectionAppendResult" },
     "collections.query": { input: object({ ...collectionKey, ...collectionRange, ...collectionPage, ids: { type: "array", minItems: 1, maxItems: 200, items: string }, order: { enum: ["asc","desc"] }, projection: { enum: ["full","ids"] } }, ["namespace","collection"]), result: "CollectionPage" },
     "collections.groups": { input: object({ ...collectionKey, ...collectionRange, ...collectionPage, groupBy: segment, timeIndex: segment, sampleIndexes: { type: "array", maxItems: 128, items: segment } }, ["namespace","collection","groupBy"]), result: "CollectionGroupPage" },
@@ -123,7 +137,7 @@ function withDefinitions<T extends Schema>(schema: T): T & { $defs: Record<strin
 }
 export const PERSISTENCE_TOOLS = Object.entries(inputs).map(([name, definition]) => ({
     name: `persistence.${name}`, description: PERSISTENCE_TOOL_DESCRIPTIONS[name]!,
-    inputSchema: withDefinitions(["get", "put", "list", "listRevisions", "delete", "purge"].includes(name) ? { ...definition.input, properties: { ...definition.input.properties, databaseId: segment } } : definition.input),
+    inputSchema: withDefinitions((["get", "put", "list", "listRevisions", "delete", "purge", "beginArtifact", "commitArtifact", "abortArtifact", "uploadAccess", "getArtifact"].includes(name) || name.startsWith("collections.")) ? { ...definition.input, properties: { ...definition.input.properties, databaseId: segment } } : definition.input),
     outputSchema: withDefinitions({ type: "object", anyOf: [ref(definition.result), ref("Error")] }),
 }));
 export const PERSISTENCE_RESOURCE_TEMPLATES = [
@@ -136,7 +150,7 @@ export const PERSISTENCE_RESOURCE_TEMPLATES = [
     { uriTemplate: "persistence://databases/{databaseId}/documents/{namespace}/{id}/revisions/{revision}", name: "Selected database revision", mimeType: "application/json" },
 ];
 export const PERSISTENCE_PROTOCOL = {
-    contract: "persistence.v1", revision: 3,
+    contract: "persistence.v1", revision: 4,
     tools: PERSISTENCE_TOOLS,
     resources: [{ uri: "persistence://capabilities", name: "Persistence capabilities", mimeType: "application/json", description: PERSISTENCE_TOOL_DESCRIPTIONS.capabilities! }],
     resourceTemplates: PERSISTENCE_RESOURCE_TEMPLATES,

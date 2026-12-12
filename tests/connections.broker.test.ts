@@ -119,7 +119,7 @@ describe("registry and sealed vault through a real broker", () => {
                 const request = put(databaseId), first = await operator.putAsync(request, context);
                 expect(await operator.putAsync(request, context)).toEqual(first);
                 await expect(operator.putAsync({ ...request, payload: {} }, context)).rejects.toMatchObject({ code: "idempotency_conflict" });
-                await expect(disk.getAsync(request, context)).rejects.toMatchObject({ code: "not_found" });
+                await expect(disk.getAsync({ namespace: request.namespace, id: request.id }, context)).rejects.toMatchObject({ code: "not_found" });
                 const server = await registry.getServerAsync(driver, context), database = await registry.getDatabaseAsync(databaseId, context);
                 const sql = await sqlConnector(server, database, credentials, targets)();
                 try { const rows = await sql.query("SELECT document FROM mcp_persistence_revisions WHERE namespace=? AND id=?", [request.namespace, request.id]); expect(JSON.parse(rows[0]!.document as string).payload).toEqual(request.payload); } finally { await sql.close(); }
@@ -148,7 +148,7 @@ describe("registry and sealed vault through a real broker", () => {
                 await vault.shareAsync({ path: `persistence/${driver}`, audiences: [] });
                 const blocked = put(databaseId);
                 await expect(operator.putAsync(blocked, context)).rejects.toMatchObject({ code: "policy_denied" });
-                await expect(disk.getAsync(blocked, context)).rejects.toMatchObject({ code: "not_found" });
+                await expect(disk.getAsync({ namespace: blocked.namespace, id: blocked.id }, context)).rejects.toMatchObject({ code: "not_found" });
                 await vault.shareAsync({ path: `persistence/${driver}`, audiences: ["persistence"] });
             });
             it("uses rotated credentials for every connection and sanitizes driver errors", async () => {
@@ -158,7 +158,7 @@ describe("registry and sealed vault through a real broker", () => {
                 const request = put(databaseId);
                 try {
                     await expect(operator.putAsync(request, context)).rejects.toMatchObject({ code: "store_unavailable", message: driver === "postgresql" ? "PostgreSQL connection failed" : "MySQL connection failed" });
-                    await expect(disk.getAsync(request, context)).rejects.toMatchObject({ code: "not_found" });
+                    await expect(disk.getAsync({ namespace: request.namespace, id: request.id }, context)).rejects.toMatchObject({ code: "not_found" });
                 } finally { await vault.writeAsync({ path, content: { kind: "keys", data: { username: config.username, password: config.password } } }); }
                 expect((await operator.putAsync(request, context)).revision).toBe(1);
             });

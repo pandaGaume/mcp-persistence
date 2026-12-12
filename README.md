@@ -30,7 +30,7 @@ Applications own document schemas, migrations and scene restoration. Persistence
 
 ## MCP contract for client development
 
-Start with the [wire contract and examples](docs/mcp-contract.md), the [machine-readable JSON schemas](contracts/persistence.v1.json), and the [TypeScript store interface](src/contract/persistence.store.ts). These describe `persistence.v1`, revision 3, independently of SQLite. Import `@cyanmycelium/mcp-persistence/protocol` for backend-independent tool schemas or load `@cyanmycelium/mcp-persistence/contracts/persistence.v1.json`. The behavior publishes the same tool definitions used to generate the manifest. Tests validate live MCP inputs and outputs against these schemas.
+Start with the [wire contract and examples](docs/mcp-contract.md), the [machine-readable JSON schemas](contracts/persistence.v1.json), and the [TypeScript store interface](src/contract/persistence.store.ts). These describe the unreleased `persistence.v1` revision 4, independently of SQLite. Published npm 0.4.0 retains revision 3. Import `@cyanmycelium/mcp-persistence/protocol` for backend-independent tool schemas or load `@cyanmycelium/mcp-persistence/contracts/persistence.v1.json`. The behavior publishes the same tool definitions used to generate the manifest. Tests validate live MCP inputs and outputs against these schemas.
 
 ```sh
 npm run contracts
@@ -84,6 +84,7 @@ Do not carry `--dev` into the service command. `auth.dev` belongs to the broker 
 | variable | default / meaning |
 |---|---|
 | `MCP_PERSISTENCE_BROKER_URL` | `http://127.0.0.1:3000`, broker origin |
+| `MCP_PERSISTENCE_SLOT` | `persistence`, distinct broker slot for this instance |
 | `MCP_PERSISTENCE_RESOURCE_ROOT` | `/local/persistence`, must match broker policy |
 | `MCP_PERSISTENCE_PROVIDER_SECRET` | required outside `--dev`, own provider identity |
 | `MCP_PERSISTENCE_DATA` | `./data-dev` in dev, `./data` otherwise |
@@ -114,6 +115,10 @@ await store.closeAsync();
 ```
 
 The direct store is an internal trusted API. A remote store ignores `context.subject`; it never sends that value as caller identity. The broker authenticates the connected MCP client. Reuse a mutation's idempotency key after a lost response, along with the identical request.
+
+## Operation and target support
+
+The unreleased common store contract exposes `isSupport(operation, target?)`, detailed support descriptors and native Core catalogs for each instance. Read [operation support](docs/operation-support.md) for target selection, effective limits, SQL support boundaries and initialization. Core remains unchanged; no per-request grammar workaround is introduced.
 
 ## Optional indexed collections
 

@@ -9,13 +9,20 @@ import { DirectTransport } from "@cyanmycelium/mcp-broker-provider";
 import { McpClient, McpServerBuilder, type IMcpServer } from "@cyanmycelium/mcp-core";
 import { StreamableHttpTransport } from "@cyanmycelium/mcp-core/node";
 import { BrokerAccessGuard } from "@cyanmycelium/mcp-uns";
-import { SqlitePersistenceStore, SqlitePersistenceRegistry, PersistenceBehavior, PersistenceSlotStore, PERSISTENCE_TOOLS, buildPersistenceDeclaration, createArtifactTransferServer } from "../src/index.js";
+import { SqlitePersistenceStore, SqlitePersistenceRegistry, PersistenceBehavior, PersistenceSlotStore, buildPersistenceDeclaration, createArtifactTransferServer } from "../src/index.js";
 import { validateSlotClient } from "./protocol.validator.js";
 import { describePersistenceStoreConformance } from "../src/conformance/persistence.conformance.js";
+
+function schemaConstraints(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(schemaConstraints);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "description").map(([key, item]) => [key, schemaConstraints(item)]));
+}
 
 describe("persistence through a real broker", () => {
     let broker: ITestBroker, disk: SqlitePersistenceStore, server: IMcpServer;
     let registry: SqlitePersistenceRegistry;
+    let behavior: PersistenceBehavior;
     let http: ReturnType<typeof createArtifactTransferServer>, transferUrl: string;
     let writer: PersistenceSlotStore, reader: PersistenceSlotStore, foreign: PersistenceSlotStore;
     const clients: McpClient[] = [];
@@ -44,7 +51,9 @@ describe("persistence through a real broker", () => {
         disk = new SqlitePersistenceStore({ directory: mkdtempSync(join(tmpdir(), "mcp-persistence-broker-")), allowFileSyncOnly: process.platform === "win32" });
         registry = new SqlitePersistenceRegistry(disk.directory);
         const transport = new DirectTransport(broker.providerUrl("persistence"), { secret: broker.providerSecret("persistence") });
-        server = new McpServerBuilder().withName("persistence").withTransport(transport).register(new PersistenceBehavior(disk, new BrokerAccessGuard(transport.broker), { namespace: root, registry })).build();
+        behavior = new PersistenceBehavior(disk, new BrokerAccessGuard(transport.broker), { namespace: root, registry });
+        await behavior.initializeAsync();
+        server = new McpServerBuilder().withName("persistence").withTransport(transport).withGrammarResolver(() => "default:en").register(behavior).build();
         await server.start(); expect((await transport.broker.declare(buildPersistenceDeclaration({ version: "1", namespace: root }))).accepted).toBe(true);
         http = createArtifactTransferServer({ store: disk, brokerMcpUrl: broker.mcpUrl("persistence") });
         await new Promise<void>(resolve => http.listen(0, "127.0.0.1", resolve));
@@ -83,17 +92,19 @@ describe("persistence through a real broker", () => {
     });
     it("publishes resource templates, resources and grammar keys", async () => {
         const tools = await writerClient.listTools();
-        expect(tools.map(t => t.name).sort()).toEqual(PERSISTENCE_TOOLS.map(t => t.name).sort());
+        const expected = behavior.getTools();
+        expect(tools.map(t => t.name).sort()).toEqual(expected.map(t => t.name).sort());
+        expect(tools.some(t => t.name.startsWith("persistence.collections."))).toBe(false);
         for (const tool of tools) {
-            const contract = PERSISTENCE_TOOLS.find(t => t.name === tool.name)!;
-            expect(tool.inputSchema).toEqual(contract.inputSchema);
-            expect(tool.outputSchema).toEqual(contract.outputSchema);
+            const contract = expected.find(t => t.name === tool.name)!;
+            expect(schemaConstraints(tool.inputSchema)).toEqual(schemaConstraints(contract.inputSchema));
+            expect(schemaConstraints(tool.outputSchema)).toEqual(schemaConstraints(contract.outputSchema));
         }
-        expect((await writerClient.listResourceTemplates()).length).toBe(7);
+        expect((await writerClient.listResourceTemplates()).length).toBe(behavior.getResourceTemplates().length);
         const doc = (await writer.listAsync({ namespace: "explorer" }, context)).items[0]!;
         const resource = await writerClient.readResource(`persistence://documents/explorer/${doc.id}`);
         expect(JSON.stringify(resource)).toContain(doc.id);
-        const behavior = new PersistenceBehavior(disk, { async authorizeAsync(checks) { return checks.map(() => ({ allowed: false, reason: "test" })); }, report() {} }, { namespace: root });
-        expect(behavior.listGrammarKeys()).toContain("default:fr");
+        const localeBehavior = new PersistenceBehavior(disk, { async authorizeAsync(checks) { return checks.map(() => ({ allowed: false, reason: "test" })); }, report() {} }, { namespace: root });
+        expect(localeBehavior.listGrammarKeys()).toContain("default:fr");
     });
 });

@@ -1,13 +1,19 @@
 {
   "contract": "persistence.v1",
-  "revision": 3,
+  "revision": 4,
   "tools": [
     {
       "name": "persistence.capabilities",
-      "description": "Read protocol limits and durability guarantees.",
+      "description": "Read effective operations, protocol limits and durability for the selected target.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          }
+        },
         "required": [],
         "additionalProperties": false,
         "$defs": {}
@@ -32,7 +38,8 @@
               "durability": {
                 "enum": [
                   "file-sync",
-                  "file-and-directory-sync"
+                  "file-and-directory-sync",
+                  "server-configured"
                 ]
               },
               "limits": {
@@ -44,7 +51,7 @@
                   },
                   "maxArtifactBytes": {
                     "type": "integer",
-                    "minimum": 1
+                    "minimum": 0
                   },
                   "maxReferences": {
                     "type": "integer",
@@ -75,6 +82,110 @@
               },
               "collections": {
                 "$ref": "#/$defs/CollectionCapabilities"
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "databaseId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                    "maxLength": 128
+                  },
+                  "driver": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "databaseId",
+                  "driver"
+                ],
+                "additionalProperties": false
+              },
+              "operations": {
+                "type": "object",
+                "properties": {
+                  "get": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "put": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "list": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "listRevisions": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "delete": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "purge.document": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "purge.artifact": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "beginArtifact": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "commitArtifact": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "abortArtifact": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "getArtifact": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "uploadAccess": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "readArtifact": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "writeArtifact": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "collections.append": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "collections.query": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "collections.groups": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "collections.status": {
+                    "$ref": "#/$defs/OperationSupport"
+                  },
+                  "collections.prune": {
+                    "$ref": "#/$defs/OperationSupport"
+                  }
+                },
+                "required": [
+                  "get",
+                  "put",
+                  "list",
+                  "listRevisions",
+                  "delete",
+                  "purge.document",
+                  "purge.artifact",
+                  "beginArtifact",
+                  "commitArtifact",
+                  "abortArtifact",
+                  "getArtifact",
+                  "uploadAccess",
+                  "readArtifact",
+                  "writeArtifact",
+                  "collections.append",
+                  "collections.query",
+                  "collections.groups",
+                  "collections.status",
+                  "collections.prune"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -197,6 +308,61 @@
               }
             ]
           },
+          "OperationSupport": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "enum": [
+                  "get",
+                  "put",
+                  "list",
+                  "listRevisions",
+                  "delete",
+                  "purge.document",
+                  "purge.artifact",
+                  "beginArtifact",
+                  "commitArtifact",
+                  "abortArtifact",
+                  "getArtifact",
+                  "uploadAccess",
+                  "readArtifact",
+                  "writeArtifact",
+                  "collections.append",
+                  "collections.query",
+                  "collections.groups",
+                  "collections.status",
+                  "collections.prune"
+                ]
+              },
+              "databaseId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                "maxLength": 128
+              },
+              "isSupport": {
+                "type": "boolean"
+              },
+              "support": {
+                "enum": [
+                  "full",
+                  "partial",
+                  "planned",
+                  "none"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "operation",
+              "databaseId",
+              "isSupport",
+              "support"
+            ],
+            "additionalProperties": false
+          },
           "Error": {
             "type": "object",
             "properties": {
@@ -216,7 +382,157 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "persistence.isSupport",
+      "description": "Check effective support for one operation and target. Support does not grant authorization or prove backend availability.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "enum": [
+              "get",
+              "put",
+              "list",
+              "listRevisions",
+              "delete",
+              "purge.document",
+              "purge.artifact",
+              "beginArtifact",
+              "commitArtifact",
+              "abortArtifact",
+              "getArtifact",
+              "uploadAccess",
+              "readArtifact",
+              "writeArtifact",
+              "collections.append",
+              "collections.query",
+              "collections.groups",
+              "collections.status",
+              "collections.prune"
+            ]
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "additionalProperties": false,
+        "$defs": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/OperationSupport"
+          },
+          {
+            "$ref": "#/$defs/Error"
+          }
+        ],
+        "$defs": {
+          "OperationSupport": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "enum": [
+                  "get",
+                  "put",
+                  "list",
+                  "listRevisions",
+                  "delete",
+                  "purge.document",
+                  "purge.artifact",
+                  "beginArtifact",
+                  "commitArtifact",
+                  "abortArtifact",
+                  "getArtifact",
+                  "uploadAccess",
+                  "readArtifact",
+                  "writeArtifact",
+                  "collections.append",
+                  "collections.query",
+                  "collections.groups",
+                  "collections.status",
+                  "collections.prune"
+                ]
+              },
+              "databaseId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                "maxLength": 128
+              },
+              "isSupport": {
+                "type": "boolean"
+              },
+              "support": {
+                "enum": [
+                  "full",
+                  "partial",
+                  "planned",
+                  "none"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "operation",
+              "databaseId",
+              "isSupport",
+              "support"
+            ],
+            "additionalProperties": false
+          },
+          "Error": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "not_found",
+                      "revision_conflict",
+                      "idempotency_conflict",
+                      "policy_denied",
+                      "quota_exceeded",
+                      "transfer_incomplete",
+                      "integrity_error",
+                      "invalid_request",
+                      "unsupported_format",
+                      "retention_blocked",
+                      "busy",
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -240,7 +556,7 @@
     },
     {
       "name": "persistence.collections.append",
-      "description": "Atomically append immutable indexed entries as a bounded batch. Requires an enabled local SQLite collections backend.",
+      "description": "Atomically append immutable indexed entries as a bounded batch on a target that supports collections.append.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -265,6 +581,11 @@
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 128
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
             "maxLength": 128
           }
         },
@@ -404,7 +725,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -523,6 +845,11 @@
               "full",
               "ids"
             ]
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
           }
         },
         "required": [
@@ -675,7 +1002,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -791,6 +1119,11 @@
               "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
               "maxLength": 128
             }
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
           }
         },
         "required": [
@@ -930,7 +1263,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -1007,6 +1341,11 @@
               ],
               "additionalProperties": false
             }
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
           }
         },
         "required": [
@@ -1205,7 +1544,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -1256,6 +1596,11 @@
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 128
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
             "maxLength": 128
           }
         },
@@ -1316,7 +1661,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -1552,7 +1898,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -1906,7 +2253,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -2170,7 +2518,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -2432,7 +2781,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -2675,7 +3025,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -2815,7 +3166,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -2867,6 +3219,11 @@
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 128
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
             "maxLength": 128
           }
         },
@@ -2988,7 +3345,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -3029,6 +3387,11 @@
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 128
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
             "maxLength": 128
           }
         },
@@ -3160,7 +3523,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -3201,6 +3565,11 @@
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 128
+          },
+          "databaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
             "maxLength": 128
           }
         },
@@ -3254,7 +3623,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -3288,6 +3658,11 @@
             "maxLength": 128
           },
           "uploadId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "databaseId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
             "maxLength": 128
@@ -3361,7 +3736,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -3395,6 +3771,11 @@
             "maxLength": 128
           },
           "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+            "maxLength": 128
+          },
+          "databaseId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
             "maxLength": 128
@@ -3527,7 +3908,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -3734,7 +4116,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -3883,7 +4266,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -4056,7 +4440,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -4255,7 +4640,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -4400,7 +4786,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -4574,7 +4961,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -4755,7 +5143,8 @@
                       "unsupported_format",
                       "retention_blocked",
                       "busy",
-                      "store_unavailable"
+                      "store_unavailable",
+                      "operation_not_supported"
                     ]
                   },
                   "message": {
@@ -4783,7 +5172,7 @@
       "uri": "persistence://capabilities",
       "name": "Persistence capabilities",
       "mimeType": "application/json",
-      "description": "Read protocol limits and durability guarantees."
+      "description": "Read effective operations, protocol limits and durability for the selected target."
     }
   ],
   "resourceTemplates": [
