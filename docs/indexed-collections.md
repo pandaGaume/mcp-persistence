@@ -105,7 +105,7 @@ Caches are optional accelerators. A durable acknowledgement must not depend on a
 
 Tests cover exact text/integer preservation, typed filters, immutable ids, transaction rollback, byte/row/cardinality quotas, restart and receipt replay, signed snapshot pagination, retention before physical pruning, discovery groups and real broker read/write/admin decisions.
 
-The broader document/artifact tests remain in the suite. This source tree targets version 0.4.0; it does not establish an npm publication. Existing npm installations acquire these capabilities only after the release workflow publishes that version.
+The broader document/artifact tests remain in the suite. Indexed collections were introduced in version 0.4.0 with persistence.v1 revision 3. Version 0.5.0 provides revision 4, including operation and target support. Publication is performed by the release workflow.
 
 ## Schema upgrade and rollback
 

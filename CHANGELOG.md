@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-13
 
 - Unify SQLite, SQL and remote clients behind operation and target support with Core ToolSupport, explicit unsupported operations and target-bound cursors.
 - Adapt each instance catalog and schema limits through native Core behavior/grammar hooks, with initialization and catalog-change notification; keep Core unchanged and omit per-request grammar rewriting.

@@ -1,6 +1,6 @@
-# Contrat MCP persistence.v1, révision 4 (non publiée)
+# Contrat MCP persistence.v1, révision 4 (version 0.5.0)
 
-La révision 3 publiée dans npm 0.4.0 ajoute les [collections indexées optionnelles](indexed-collections.md). La révision 4 en développement unifie le support par opération et cible, ainsi que le catalogue natif Core par instance. Lire [le contrat de support](operation-support.md). Aucune nouvelle publication npm n’est impliquée.
+La révision 3 publiée dans npm 0.4.0 ajoute les [collections indexées optionnelles](indexed-collections.md). La révision 4 de la version 0.5.0 unifie le support par opération et cible, ainsi que le catalogue natif Core par instance. Lire [le contrat de support](operation-support.md). La publication npm passe par le workflow de release de cette version.
 
 Ce document et [contracts/persistence.v1.json](../contracts/persistence.v1.json) constituent le contrat pour développer les clients indépendamment du backend. Le manifeste JSON fournit les schémas complets `inputSchema` et `outputSchema` de `tools/list`, les ressources, templates et routes de transfert. Les définitions TypeScript se trouvent dans [src/contract/](../src/contract/).
 

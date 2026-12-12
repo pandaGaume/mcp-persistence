@@ -1,6 +1,6 @@
 # Operation and target support
 
-This is unreleased source on `features/operation-capabilities`, after npm 0.4.0. It adds persistence.v1 revision 4. The published 0.4.0 package retains revision 3 until a separately authorized release.
+Version 0.5.0 provides persistence.v1 revision 4. Publication is performed by the release workflow. Version 0.4.0 retains revision 3.
 
 ## One interface, explicit operation support
 
