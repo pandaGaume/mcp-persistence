@@ -90,7 +90,7 @@ En version 0.5.0, avec la rÃ©vision 4 du contrat, `persistence.capabilities({dat
 
 ## Collections SQL optionnelles
 
-Les mêmes opérations `collections.append/query/groups/status/prune` acceptent `databaseId`. Les variables opérateur `MCP_PERSISTENCE_COLLECTIONS_*` configurent le défaut SQLite et les cibles SQL du routeur. Leurs droits suivent `<root>/databases/<databaseId>/namespaces/<namespace>/collections/<collection>`. Voir [le contrat et la migration SQL](sql-collections.md). Un ACK suit le commit de la transaction SQL, sans attester les réglages fsync ou la réplication du serveur.
+Les mÃªmes opÃ©rations `collections.append/query/groups/status/prune` acceptent `databaseId`. Les variables opÃ©rateur `MCP_PERSISTENCE_COLLECTIONS_*` configurent le dÃ©faut SQLite et les cibles SQL du routeur. Leurs droits suivent `<root>/databases/<databaseId>/namespaces/<namespace>/collections/<collection>`. Voir [le contrat et la migration SQL](sql-collections.md). Un ACK suit le commit de la transaction SQL, sans attester les rÃ©glages fsync ou la rÃ©plication du serveur.
 
 ## Autorisations et sauvegardes
 

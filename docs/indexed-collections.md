@@ -1,6 +1,6 @@
 # Optional indexed collections
 
-Version 0.4.0 introduced generic append-only indexed collections on SQLite. This working branch implements the same contract on PostgreSQL and MySQL; see [SQL collections](sql-collections.md). It is an optional companion to documents and artifacts, not a telemetry schema or a metrics analytics engine. Applications own payloads, sort-key encoding, index names and tenant mapping.
+Version 0.4.0 introduced generic append-only indexed collections on SQLite. Version 0.6.0 implements the same contract on PostgreSQL and MySQL; see [SQL collections](sql-collections.md). It is an optional companion to documents and artifacts, not a telemetry schema or a metrics analytics engine. Applications own payloads, sort-key encoding, index names and tenant mapping.
 
 ## Enable and inspect
 
@@ -105,7 +105,7 @@ Caches are optional accelerators. A durable acknowledgement must not depend on a
 
 Tests cover exact text/integer preservation, typed filters, immutable ids, transaction rollback, byte/row/cardinality quotas, restart and receipt replay, signed snapshot pagination, retention before physical pruning, discovery groups and real broker read/write/admin decisions.
 
-The broader document/artifact tests remain in the suite. Indexed collections were introduced in version 0.4.0 with persistence.v1 revision 3. Version 0.5.0 provides revision 4, including operation and target support. Publication is performed by the release workflow.
+The broader document/artifact tests remain in the suite. Indexed collections were introduced in version 0.4.0 with persistence.v1 revision 3. Version 0.5.0 provides revision 4, including operation and target support. Version 0.6.0 provides revision 5 and PostgreSQL/MySQL collection support. Publication is performed by the release workflow.
 
 For SQL migration, shared-writer profiles and server-side clock semantics, read [SQL collections](sql-collections.md).
 

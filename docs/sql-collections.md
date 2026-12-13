@@ -1,6 +1,6 @@
 # PostgreSQL and MySQL indexed collections
 
-This working branch implements the existing generic collection contract on PostgreSQL and MySQL. Publication is separate. Collections remain disabled unless enabled by the operator. Artifact bytes remain local to the SQLite/file backend. No application schema, arbitrary SQL, new driver, query language or fallback store is introduced.
+Version 0.6.0 implements the existing generic collection contract on PostgreSQL and MySQL. Collections remain disabled unless enabled by the operator. Artifact bytes remain local to the SQLite/file backend. No application schema, arbitrary SQL, new driver, query language or fallback store is introduced.
 
 ## Configuration and support
 
@@ -50,4 +50,4 @@ The [public Persistence CI](https://github.com/pandaGaume/mcp-persistence/action
 
 For each engine, the real Gateway recovered eight records with identical IDs, payload hashes and exact nanoseconds after forced restart of Gateway, Persistence, Cache and the job-owned SQL container. An empty Cache produced eight primary misses; subsequent Cache outage permitted four more committed records. Confirmed primary disconnection returned HTTP 503 and its input was absent after recovery. No owned child process remained. Broker and Vault stayed alive during recovery.
 
-Read the [full validation and unchanged machine report](https://github.com/pandaGaume/mcp-open-telemetry/blob/108424e36b750fa3af05786402048b68f9a5bab7/docs/integrations/SQL_COLLECTIONS_VALIDATION.md). The executed Persistence code is revision `5e07282e3a6704de08096699f6cc2e9aeecdc06c`; later documentation-only commits do not change that implementation. The proof covers preserved-data process/container restart, not host power loss, backup restoration or failover. No package has been released from this branch.
+Read the [full validation and unchanged machine report](https://github.com/pandaGaume/mcp-open-telemetry/blob/108424e36b750fa3af05786402048b68f9a5bab7/docs/integrations/SQL_COLLECTIONS_VALIDATION.md). The executed Persistence code is revision `5e07282e3a6704de08096699f6cc2e9aeecdc06c`; later documentation-only commits do not change that implementation. The proof covers preserved-data process/container restart, not host power loss, backup restoration or failover. This proof predates the 0.6.0 version bump; its recorded runtime labels and hashes remain unchanged.
