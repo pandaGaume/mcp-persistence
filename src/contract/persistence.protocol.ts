@@ -67,7 +67,7 @@ PERSISTENCE_DEFINITIONS.CollectionAppendResult = object({ accepted: expectedRevi
 PERSISTENCE_DEFINITIONS.CollectionPage = object({ items: { type: "array", maxItems: 200, items: ref("CollectionEntry") }, snapshotSequence: expectedRevision, nextCursor: collectionPage.cursor }, ["items","snapshotSequence"]);
 PERSISTENCE_DEFINITIONS.CollectionGroup = object({ value: scalarIndex, count: expectedRevision, first: scalarIndex, last: scalarIndex, samples: indexes }, ["value","count","samples"]);
 PERSISTENCE_DEFINITIONS.CollectionGroupPage = object({ items: { type: "array", maxItems: 200, items: ref("CollectionGroup") }, snapshotSequence: expectedRevision, nextCursor: collectionPage.cursor }, ["items","snapshotSequence"]);
-PERSISTENCE_DEFINITIONS.CollectionStatus = object({ supported: { const: true }, contract: { const: "persistence.collections.v1" }, durability: { enum: ["file-sync","file-and-directory-sync"] }, records: expectedRevision, bytes: expectedRevision, storedRecords: expectedRevision, storedBytes: expectedRevision, accepted: expectedRevision, rejected: expectedRevision, expired: expectedRevision, sequence: expectedRevision, counterScope: { enum: ["collection-lifetime","filtered-retained"] }, retentionMs: { type: ["integer","null"], minimum: 1 }, limits: collectionLimits, cardinalityLimits });
+PERSISTENCE_DEFINITIONS.CollectionStatus = object({ supported: { const: true }, contract: { const: "persistence.collections.v1" }, durability: { enum: ["file-sync","file-and-directory-sync","server-configured"] }, records: expectedRevision, bytes: expectedRevision, storedRecords: expectedRevision, storedBytes: expectedRevision, accepted: expectedRevision, rejected: expectedRevision, expired: expectedRevision, sequence: expectedRevision, counterScope: { enum: ["collection-lifetime","filtered-retained"] }, retentionMs: { type: ["integer","null"], minimum: 1 }, limits: collectionLimits, cardinalityLimits });
 PERSISTENCE_DEFINITIONS.CollectionPruneResult = object({ deleted: expectedRevision, hasMore: { type: "boolean" } });
 
 export const PERSISTENCE_TOOL_DESCRIPTIONS: Record<string, string> = {
@@ -150,7 +150,7 @@ export const PERSISTENCE_RESOURCE_TEMPLATES = [
     { uriTemplate: "persistence://databases/{databaseId}/documents/{namespace}/{id}/revisions/{revision}", name: "Selected database revision", mimeType: "application/json" },
 ];
 export const PERSISTENCE_PROTOCOL = {
-    contract: "persistence.v1", revision: 4,
+    contract: "persistence.v1", revision: 5,
     tools: PERSISTENCE_TOOLS,
     resources: [{ uri: "persistence://capabilities", name: "Persistence capabilities", mimeType: "application/json", description: PERSISTENCE_TOOL_DESCRIPTIONS.capabilities! }],
     resourceTemplates: PERSISTENCE_RESOURCE_TEMPLATES,

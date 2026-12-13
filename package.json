@@ -30,7 +30,8 @@
     "docs/assets/logo.png",
     "docs/assets/mcp-broker-family.png",
     "docs/indexed-collections.md",
-    "docs/operation-support.md"
+    "docs/operation-support.md",
+    "docs/sql-collections.md"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.check.json",

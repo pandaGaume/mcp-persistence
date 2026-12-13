@@ -5,7 +5,7 @@
 
 # mcp-persistence
 
-Durable JSON documents, immutable revisions and streamed binary artifacts for the CyanMycelium MCP family. SQLite is the startup default; PostgreSQL and MySQL can store documents in a declared database selected through MCP. Credentials are resolved through mcp-vault and only references are stored locally. An internal file directory keeps local artifact bytes. The broker decides access.
+Durable JSON documents, immutable revisions and streamed binary artifacts for the CyanMycelium MCP family. SQLite is the startup default; PostgreSQL and MySQL can store documents and opt-in indexed collections in a declared database selected through MCP. Credentials are resolved through mcp-vault and only references are stored locally. An internal file directory keeps local artifact bytes. The broker decides access.
 
 **Status: development 0.5.0.** Node.js 22.13 or later is required; its built-in `node:sqlite` API is experimental on Node 22. The default backend remains a local single-writer store. See [database selection and vault credentials](docs/databases-and-vault.md) for remote document storage, operator configuration, authorization and current artifact boundaries.
 
@@ -30,7 +30,7 @@ Applications own document schemas, migrations and scene restoration. Persistence
 
 ## MCP contract for client development
 
-Start with the [wire contract and examples](docs/mcp-contract.md), the [machine-readable JSON schemas](contracts/persistence.v1.json), and the [TypeScript store interface](src/contract/persistence.store.ts). These describe `persistence.v1` revision 4 provided by version 0.5.0, independently of SQLite. Version 0.4.0 retains revision 3. Import `@cyanmycelium/mcp-persistence/protocol` for backend-independent tool schemas or load `@cyanmycelium/mcp-persistence/contracts/persistence.v1.json`. The behavior publishes the same tool definitions used to generate the manifest. Tests validate live MCP inputs and outputs against these schemas.
+Start with the [wire contract and examples](docs/mcp-contract.md), the [machine-readable JSON schemas](contracts/persistence.v1.json), and the [TypeScript store interface](src/contract/persistence.store.ts). The working branch describes `persistence.v1` revision 5, including SQL collection status. Published version 0.5.0 provides revision 4, independently of SQLite. Version 0.4.0 retains revision 3. Import `@cyanmycelium/mcp-persistence/protocol` for backend-independent tool schemas or load `@cyanmycelium/mcp-persistence/contracts/persistence.v1.json`. The behavior publishes the same tool definitions used to generate the manifest. Tests validate live MCP inputs and outputs against these schemas.
 
 ```sh
 npm run contracts
@@ -122,7 +122,7 @@ Version 0.5.0 adds a common store contract exposing `isSupport(operation, target
 
 ## Optional indexed collections
 
-Version 0.4.0 adds the optional indexed-collections extension with atomic append batches, typed indexed pages, discovery groups, status and bounded retention pruning on the local SQLite backend. Documents, artifacts and selected PostgreSQL/MySQL document backends keep their existing contracts. Collections are disabled unless explicitly enabled.
+The optional indexed-collections extension provides atomic append batches, typed indexed pages, discovery groups, status and bounded retention pruning. This working branch extends the SQLite contract to PostgreSQL and MySQL, with the same explicit enablement and target selection. Documents and artifacts keep their existing contracts. See [SQL collections](docs/sql-collections.md) for migration, server durability and restart validation.
 
 Read [indexed collections](docs/indexed-collections.md) for the companion interface, CLI settings, effective quotas and authorization. Applications own payload/index schemas; this adds no telemetry-specific model or metric analytics.
 

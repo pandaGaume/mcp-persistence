@@ -54,7 +54,7 @@ export interface ICollectionLimits {
 export type ICollectionCapabilities = { supported: false } | { supported: true; contract: "persistence.collections.v1"; retentionMs: number | null; limits: ICollectionLimits; cardinalityLimits: Record<string, number> };
 export interface ICollectionStatus {
     supported: true; contract: "persistence.collections.v1";
-    durability: "file-sync" | "file-and-directory-sync";
+    durability: "file-sync" | "file-and-directory-sync" | "server-configured";
     records: number; bytes: number; storedRecords: number; storedBytes: number; counterScope: "collection-lifetime" | "filtered-retained"; cardinalityLimits: Record<string, number>; accepted: number; rejected: number; expired: number;
     sequence: number; retentionMs: number | null; limits: ICollectionLimits;
 }

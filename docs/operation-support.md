@@ -1,6 +1,6 @@
 # Operation and target support
 
-Version 0.5.0 provides persistence.v1 revision 4. Publication is performed by the release workflow. Version 0.4.0 retains revision 3.
+This working branch provides persistence.v1 revision 5 for SQL collections. Published version 0.5.0 provides revision 4. Publication is performed by the release workflow. Version 0.4.0 retains revision 3.
 
 ## One interface, explicit operation support
 
@@ -27,7 +27,7 @@ The target selector is `{databaseId?:string}`. Omission and `default` select the
 | Document get/list/revisions/delete | Supported | Supported |
 | Document put | Supported with references | Partial: document references only |
 | Artifact metadata and bytes | Local store supports them | Unsupported |
-| Indexed collections | Supported when enabled | Unsupported |
+| Indexed collections | Supported when enabled | Supported when enabled |
 | Document/artifact purge | Conditional on configured finite retention and references | Document purge only, with finite retention; CLI/router default keeps it disabled |
 
 The remote SDK is conservative before discovery: `collectionsEnabled` stays false until native capabilities are loaded. Its snapshots are target scoped. Without an HTTP transfer configuration, its byte-read/write operations report `none` with `transfer-not-configured`; artifact metadata operations remain independent. Caller-provided `context.subject` is never sent as identity.
@@ -65,7 +65,7 @@ await behavior.refreshCapabilitiesAsync();
 
 Initialize before publication. A directly available synchronous backend snapshot can seed the catalog for compatibility; an undiscovered remote store initially advertises only introspection until asynchronous initialization succeeds. Keep an active grammar resolver so this Core version can notify connected sessions on refresh.
 
-The catalog is scoped to the instance, not dynamically rewritten for each caller or tool call. Core 1.4.1's grammar resolver is synchronous and lacks that request context. No custom grammar engine, private Core modification or workaround is introduced. Private target aliases never enter public schema enums. Capability resources are authorized on every read without a caller-dependent shared content cache; inaccessible resources use Core's native resource-not-found response. A routing instance advertises a structural union for document tools; `isSupport` and execution remain authoritative for the selected target.
+The catalog is scoped to the instance, not dynamically rewritten for each caller or tool call. Core 1.4.1's grammar resolver is synchronous and lacks that request context. No custom grammar engine, private Core modification or workaround is introduced. Private target aliases never enter public schema enums. Capability resources are authorized on every read without a caller-dependent shared content cache; inaccessible resources use Core's native resource-not-found response. A routing instance advertises a structural union for document tools and explicitly configured SQL collection tools; `isSupport` and execution remain authoritative for the selected target.
 
 Native schemas narrow page/batch/index limits and supported reference/purge variants. A hidden tool called directly through MCP receives Core's native unknown-tool refusal before adapter execution. Direct backend methods instead return `operation_not_supported`; admitted tools selecting an unsupported target receive the explicit business error after authorization. Disabled retention retains `retention_blocked`.
 

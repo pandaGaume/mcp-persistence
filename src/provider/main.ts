@@ -66,7 +66,7 @@ async function main(): Promise<void> {
         const guard = dev ? openGuard() : new BrokerAccessGuard(transport.broker);
         const targets: ISqlTarget[] = JSON.parse(process.env.MCP_PERSISTENCE_SQL_TARGETS ?? "[]") as ISqlTarget[];
         if (!Array.isArray(targets) || targets.some(t => !t || !["postgresql", "mysql"].includes(t.driver) || typeof t.host !== "string" || !t.host || !Number.isInteger(t.port) || t.port < 1 || t.port > 65535 || (t.allowPlaintext !== undefined && typeof t.allowPlaintext !== "boolean"))) throw new Error("Invalid MCP_PERSISTENCE_SQL_TARGETS operator allowlist");
-        const databases = new PersistenceDatabaseRouter(registry, credentials, targets);
+        const databases = new PersistenceDatabaseRouter(registry, credentials, targets, collections);
         const behavior = new PersistenceBehavior(store, guard, { namespace: root, registry, credentials, databases });
         await behavior.initializeAsync();
         server = new McpServerBuilder().withName(slot).withTransport(transport).withGrammarResolver(() => `default:${process.env.MCP_PERSISTENCE_LOCALE === "fr" ? "fr" : "en"}`).register(behavior).build();

@@ -1,4 +1,6 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { normalizeCollectionOptions, normalizeCollectionEntry, collectionScalar as scalar, boundedCollectionText as boundedText } from "../contract/collection.validation.js";
+export { DEFAULT_COLLECTION_LIMITS } from "../contract/collection.validation.js";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Json, IStoreContext } from "../contract/persistence.types.js";
 import type {
     CollectionScalar, ICollectionAppend, ICollectionAppendResult, ICollectionEntry, ICollectionEntryInput,
@@ -34,28 +36,7 @@ CREATE TABLE IF NOT EXISTS collection_stats(
  accepted INTEGER NOT NULL DEFAULT 0,rejected INTEGER NOT NULL DEFAULT 0,expired INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(ns,collection));
 `;
-export const DEFAULT_COLLECTION_LIMITS: ICollectionLimits = {
-    maxEntriesPerAppend: 1000, maxEntryBytes: 262144, maxAppendBytes: 1048576,
-    maxIndexesPerEntry: 512, maxIndexValueBytes: 4096, maxPageSize: 200,
-    maxResponseBytes: 1048576, maxIdsPerQuery: 200, maxFilters: 256,
-    maxCollectionEntries: 1_000_000, maxCollectionBytes: 1024 ** 3,
-};
 interface Cursor { query: string; snapshot: number; after: string[]; expires: number }
-interface Scalar { kind: string; textValue: string; numberValue: number | null; key: string }
-function scalar(value: unknown, maximum: number): Scalar {
-    if (typeof value !== "string" && typeof value !== "boolean" && (typeof value !== "number" || !Number.isFinite(value))) fail("invalid_request", "Expected a finite scalar index value");
-    if (typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value)) fail("invalid_request", "Unsafe integer index value; use a string");
-    if (typeof value === "string") { try { encodeURIComponent(value); } catch { fail("invalid_request", "Invalid Unicode scalar index value"); } }
-    const encoded = canonical(value);
-    if (Buffer.byteLength(encoded) > maximum) fail("quota_exceeded", "Scalar index value exceeds limit");
-    return { kind: typeof value, textValue: typeof value === "string" ? value : String(value), numberValue: typeof value === "number" ? value : typeof value === "boolean" ? Number(value) : null, key: typeof value + ":" + encoded };
-}
-function boundedText(value: unknown, maximum = 256): string {
-    text(value, maximum);
-    if (typeof value !== "string" || value.includes("\u0000") || Buffer.byteLength(value) > maximum) fail("invalid_request", "Invalid bounded collection key");
-    try { encodeURIComponent(value); } catch { fail("invalid_request", "Invalid Unicode collection key"); }
-    return value;
-}
 type Mutation = <T>(method: string, request: ICollectionKey & { idempotencyKey: string }, context: IStoreContext, action: () => T) => T;
 
 /** Generic append-only collections over the owning persistence SQLite transaction. */
@@ -68,17 +49,8 @@ export class SqliteIndexedCollections {
         private readonly mutation: Mutation, private readonly durability: ICollectionStatus["durability"],
         options: IIndexedCollectionOptions = {}, private readonly checkNamespaceQuota: (namespace: string) => void = () => {},
     ) {
-        if (options.limits !== undefined && (!options.limits || typeof options.limits !== "object" || Array.isArray(options.limits) || Object.keys(options.limits).some(k => !Object.hasOwn(DEFAULT_COLLECTION_LIMITS, k)))) fail("invalid_request", "Unknown or malformed collection limit");
-        if (options.cardinalityLimits !== undefined && (!options.cardinalityLimits || typeof options.cardinalityLimits !== "object" || Array.isArray(options.cardinalityLimits))) fail("invalid_request", "Invalid collection cardinality limits");
-        this.limits = { ...DEFAULT_COLLECTION_LIMITS, ...options.limits };
-        for (const value of Object.values(this.limits)) integer(value, 1);
-        if (this.limits.maxEntriesPerAppend > 1000 || this.limits.maxIndexValueBytes > 4096 || this.limits.maxPageSize > 200 || this.limits.maxIdsPerQuery > 200 || this.limits.maxFilters > 256 || this.limits.maxIndexesPerEntry > 512) fail("invalid_request", "Collection limits exceed protocol ceilings");
-        this.cardinalityLimits = { ...options.cardinalityLimits };
-        if (Object.keys(this.cardinalityLimits).length > 32) fail("invalid_request", "Too many cardinality limits");
-        for (const [name, maximum] of Object.entries(this.cardinalityLimits)) { segment(name); integer(maximum, 1); }
-        if (this.limits.maxResponseBytes < 1024) fail("invalid_request", "Collection response budget is too small");
-        if (this.limits.maxEntryBytes * 4 > this.limits.maxResponseBytes) fail("invalid_request", "Collection entry limit must fit a bounded MCP response");
-        this.retentionMs = options.retentionMs === undefined || options.retentionMs === null ? null : integer(options.retentionMs, 1);
+        const normalized = normalizeCollectionOptions(options);
+        this.limits = normalized.limits; this.retentionMs = normalized.retentionMs; this.cardinalityLimits = normalized.cardinalityLimits;
     }
     private check(request: ICollectionKey, context: IStoreContext): void {
         segment(request.namespace); segment(request.collection); text(context.subject, 512); context.signal?.throwIfAborted();
@@ -91,17 +63,8 @@ export class SqliteIndexedCollections {
     private ensure(request: ICollectionKey): void {
         this.db.prepare("INSERT OR IGNORE INTO collection_stats(ns,collection) VALUES(?,?)").run(request.namespace, request.collection);
     }
-    private normalize(entry: ICollectionEntryInput): { entry: ICollectionEntryInput; payload: string; indexes: string; fingerprint: string; hash: string; bytes: number } {
-        if (!entry || typeof entry !== "object") fail("invalid_request", "Collection entry must be an object");
-        if (Object.keys(entry).some(k => !["id", "sortKey", "payload", "indexes"].includes(k))) fail("invalid_request", "Unknown collection entry field");
-        boundedText(entry.id); boundedText(entry.sortKey);
-        if (!entry.indexes || typeof entry.indexes !== "object" || Array.isArray(entry.indexes) || Object.keys(entry.indexes).length > this.limits.maxIndexesPerEntry) fail("invalid_request", "Invalid collection indexes");
-        for (const [name, value] of Object.entries(entry.indexes)) { segment(name); scalar(value, this.limits.maxIndexValueBytes); }
-        const payload = canonical(entry.payload), indexes = canonical(entry.indexes), fingerprint = digest(entry);
-        const bytes = Buffer.byteLength(canonical(entry)) + Object.entries(entry.indexes).reduce((sum, [name, value]) => sum + Buffer.byteLength(name) + Buffer.byteLength(canonical(value)) + 128, 128);
-        if (bytes > this.limits.maxEntryBytes) fail("quota_exceeded", "Collection entry exceeds byte limit");
-        return { entry, payload, indexes, fingerprint, hash: createHash("sha256").update(payload).digest("hex"), bytes };
-    }
+    private normalize(entry: ICollectionEntryInput) { return normalizeCollectionEntry(entry, this.limits); }
+
     async append(request: ICollectionAppend, context: IStoreContext): Promise<ICollectionAppendResult> {
         this.check(request, context);
         if (!Array.isArray(request.entries) || request.entries.length === 0 || request.entries.length > this.limits.maxEntriesPerAppend) fail("invalid_request", "Invalid collection append count");

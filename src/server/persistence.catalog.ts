@@ -1,5 +1,6 @@
 import { ToolSupport, type McpTool } from "@cyanmycelium/mcp-core";
 import { PERSISTENCE_OPERATIONS, type PersistenceOperation } from "../contract/persistence.support.js";
+import type { ICollectionCapabilities } from "../contract/collections.types.js";
 import type { IPersistenceCapabilities } from "../contract/persistence.types.js";
 import { PERSISTENCE_TOOLS } from "../contract/persistence.protocol.js";
 
@@ -12,7 +13,7 @@ function supported(level: ToolSupport): boolean { return level === ToolSupport.F
 /** An instance-wide technical/configuration snapshot, never a caller authorization cache. */
 export class PersistenceCatalog {
     private snapshot?: IPersistenceCapabilities;
-    constructor(snapshot: IPersistenceCapabilities | undefined, readonly configurationEnabled: boolean, readonly routingEnabled: boolean) { this.replace(snapshot); }
+    constructor(snapshot: IPersistenceCapabilities | undefined, readonly configurationEnabled: boolean, readonly routingEnabled: boolean, private readonly routedCollections?: ICollectionCapabilities) { this.replace(snapshot); }
     replace(snapshot: IPersistenceCapabilities | undefined): void { this.snapshot = snapshot ? structuredClone(snapshot) : undefined; }
     get databaseId(): string { return this.snapshot?.target?.databaseId ?? "default"; }
     operationSupport(operation: PersistenceOperation): ToolSupport { return this.snapshot?.operations?.[operation]?.support ?? ToolSupport.None; }
@@ -20,7 +21,7 @@ export class PersistenceCatalog {
         const name = tool.replace(/^persistence\./, "");
         if (name === "capabilities" || name === "isSupport") return ToolSupport.Full;
         if (configurationName(name)) return this.configurationEnabled ? ToolSupport.Full : ToolSupport.None;
-        if (this.routingEnabled && ROUTED_DOCUMENT_TOOLS.has(name)) return ToolSupport.Partial;
+        if (this.routingEnabled && (ROUTED_DOCUMENT_TOOLS.has(name) || (name.startsWith("collections.") && this.routedCollections?.supported))) return ToolSupport.Partial;
         if (name === "purge") {
             const levels = [this.operationSupport("purge.document"), this.operationSupport("purge.artifact")];
             return levels.every(level => level === ToolSupport.Full) ? ToolSupport.Full : levels.some(supported) ? ToolSupport.Partial : ToolSupport.None;
@@ -59,7 +60,12 @@ export class PersistenceCatalog {
                 const documentPage = node(definitions?.DocumentPage), pageItems = node(node(documentPage?.properties)?.items);
                 if (pageItems && !routed) pageItems.maxItems = caps.limits.maxPageSize;
             }
-            const collections = caps.collections;
+            const nativeCollections = caps.collections;
+            const routedCollections = this.routedCollections;
+            const collections = routedCollections?.supported ? structuredClone(routedCollections) : nativeCollections;
+            if (collections?.supported && nativeCollections?.supported && routedCollections?.supported) {
+                for (const key of Object.keys(collections.limits) as (keyof typeof collections.limits)[]) collections.limits[key] = Math.max(collections.limits[key], nativeCollections.limits[key]);
+            }
             if (name.startsWith("collections.") && collections?.supported) {
                 const limits = collections.limits;
                 for (const [property, maximum] of [["entries", limits.maxEntriesPerAppend], ["ids", limits.maxIdsPerQuery], ["filters", limits.maxFilters]] as const) {

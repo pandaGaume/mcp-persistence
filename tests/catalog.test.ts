@@ -13,6 +13,7 @@ import { PersistenceBehavior } from "../src/server/persistence.behavior.js";
 import { PersistenceSlotStore } from "../src/server/persistence.slot.store.js";
 import { buildPersistenceDeclaration } from "../src/server/declaration.js";
 import { PERSISTENCE_TOOLS } from "../src/contract/persistence.protocol.js";
+import { collectionCapabilities } from "../src/contract/collection.validation.js";
 import type { IPersistenceCapabilities } from "../src/contract/persistence.types.js";
 
 type Schema = { properties: Record<string, Schema>; $defs: Record<string, Schema>; oneOf: Schema[]; const?: string; maximum?: number; maxItems?: number; maxProperties?: number };
@@ -66,6 +67,44 @@ describe("native Core catalog per persistence instance", () => {
             expect(grammar.toJSON().server?.instructions).toBeTruthy();
         }
         expect(connect).not.toHaveBeenCalled();
+    });
+    it.each(["postgresql", "mysql"] as const)("advertises explicitly enabled %s collections and exact limits without SQL I/O", async driver => {
+        const connect = vi.fn(async () => { throw new Error("Metadata must not connect to SQL"); });
+        const store = new SqlDocumentStore(driver, connect, Infinity, "archive", { limits: { maxPageSize: 9, maxEntriesPerAppend: 4, maxIdsPerQuery: 3 } });
+        const behavior = new PersistenceBehavior(store, authorize, { namespace: "/catalog" });
+        await behavior.initializeAsync();
+        expect(names(behavior)).toEqual(expect.arrayContaining(["collections.append", "collections.query", "collections.groups", "collections.status", "collections.prune"]));
+        expect(schema(behavior.getTools(), "collections.query").properties.limit!.maximum).toBe(9);
+        expect(schema(behavior.getTools(), "collections.query").properties.ids!.maxItems).toBe(3);
+        expect(schema(behavior.getTools(), "collections.append").properties.entries!.maxItems).toBe(4);
+        expect((await store.getCapabilitiesAsync()).operations!["collections.append"]).toMatchObject({ databaseId: "archive", support: ToolSupport.Full, isSupport: true });
+        expect(connect).not.toHaveBeenCalled();
+    });
+    it("publishes a bounded router collection union only when configured, without discovering private aliases", async () => {
+        const disk = sqlite();
+        const resolveAsync = vi.fn(async () => sql().store);
+        const behavior = new PersistenceBehavior(disk, authorize, { namespace: "/catalog", databases: {
+            resolveAsync,
+            getCollectionCapabilitiesSnapshot: () => collectionCapabilities({ limits: { maxEntriesPerAppend: 5, maxPageSize: 8 } }),
+        } });
+        await behavior.initializeAsync();
+        expect(names(behavior)).toContain("collections.append");
+        expect(schema(behavior.getTools(), "collections.append").properties.entries!.maxItems).toBe(5);
+        expect(schema(behavior.getTools(), "collections.query").properties.limit!.maximum).toBe(8);
+        expect(JSON.stringify(behavior.getTools())).not.toContain("postgresql-main");
+        expect(resolveAsync).not.toHaveBeenCalled();
+        expect((await disk.getCapabilitiesAsync()).collections).toEqual({ supported: false });
+    });
+    it("keeps router collection schemas wide enough for both configured native and routed targets", async () => {
+        const disk = sqlite({ collections: { limits: { maxPageSize: 12, maxEntriesPerAppend: 2 } } });
+        const behavior = new PersistenceBehavior(disk, authorize, { namespace: "/catalog", databases: {
+            resolveAsync: async () => sql().store,
+            getCollectionCapabilitiesSnapshot: () => collectionCapabilities({ limits: { maxPageSize: 5, maxEntriesPerAppend: 7 } }),
+        } });
+        await behavior.initializeAsync();
+        expect(schema(behavior.getTools(), "collections.query").properties.limit!.maximum).toBe(12);
+        expect(schema(behavior.getTools(), "collections.append").properties.entries!.maxItems).toBe(7);
+        expect((await disk.getCapabilitiesAsync()).collections).toMatchObject({ limits: { maxPageSize: 12, maxEntriesPerAppend: 2 } });
     });
     it("masks disabled collections and retention purge rather than inferring support from method presence", async () => {
         const disk = sqlite();

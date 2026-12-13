@@ -5,3 +5,6 @@ data/
 *.tsbuildinfo
 .env
 .sql-test-tools/
+
+.local/
+.sql-validation/

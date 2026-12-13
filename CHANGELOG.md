@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Implement opt-in PostgreSQL/MySQL indexed collections through the existing common interface and target router.
+- Extend collection status with server-configured durability, persistence.v1 revision 5, and native configured collection catalogs.
+- Validate SQL collection semantics and cold-cache telemetry recovery through real broker/Vault and isolated SQL CI services.
+
+
 ## 0.5.0 - 2026-12-13
 
 - Unify SQLite, SQL and remote clients behind operation and target support with Core ToolSupport, explicit unsupported operations and target-bound cursors.
