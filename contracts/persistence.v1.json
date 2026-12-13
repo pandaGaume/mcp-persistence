@@ -1,6 +1,6 @@
 {
   "contract": "persistence.v1",
-  "revision": 4,
+  "revision": 5,
   "tools": [
     {
       "name": "persistence.capabilities",
@@ -1378,7 +1378,8 @@
               "durability": {
                 "enum": [
                   "file-sync",
-                  "file-and-directory-sync"
+                  "file-and-directory-sync",
+                  "server-configured"
                 ]
               },
               "records": {

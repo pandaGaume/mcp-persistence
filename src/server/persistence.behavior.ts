@@ -61,7 +61,7 @@ class PersistenceAdapter extends McpAdapterBase {
     constructor(private readonly store: IPersistenceStore, private readonly guard: IAccessGuard, options: IPersistenceBehaviorOptions) {
         super("persistence"); this.paths = new PersistenceResources(options.namespace);
         this.databases = options.databases;
-        this.catalog = new PersistenceCatalog(initialCapabilities(store), !!options.registry, !!options.databases);
+        this.catalog = new PersistenceCatalog(initialCapabilities(store), !!options.registry, !!options.databases, options.databases?.getCollectionCapabilitiesSnapshot?.());
         if (options.registry) this.configuration = new PersistenceConfigurationService(options.registry, guard, options.namespace, options.credentials);
     }
     override getToolSupport(name: string) { return this.catalog.toolSupport(name); }

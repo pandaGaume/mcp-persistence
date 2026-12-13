@@ -1,6 +1,6 @@
 # Optional indexed collections
 
-Version 0.4.0 adds generic append-only indexed collections to the local SQLite backend. It is an optional companion to documents and artifacts, not a telemetry schema or a metrics analytics engine. Applications own payloads, sort-key encoding, index names and tenant mapping.
+Version 0.4.0 introduced generic append-only indexed collections on SQLite. Version 0.6.0 implements the same contract on PostgreSQL and MySQL; see [SQL collections](sql-collections.md). It is an optional companion to documents and artifacts, not a telemetry schema or a metrics analytics engine. Applications own payloads, sort-key encoding, index names and tenant mapping.
 
 ## Enable and inspect
 
@@ -30,13 +30,13 @@ The CLI supports:
 
 The collection retention default is `null`. It is independent of the existing minimum retention for versioned documents and artifacts. Collection settings without explicit enablement, invalid limits and unknown limit names fail startup.
 
-Read `persistence.capabilities`. Its optional `collections` field states support, contract `persistence.collections.v1`, effective retention, quotas and cardinality limits. SQL document backends selected through `databaseId` do not implement these operations; collection tools accept no `databaseId`.
+Read `persistence.capabilities`. Its optional `collections` field states support, contract `persistence.collections.v1`, effective retention, quotas and cardinality limits. Collection requests accept an optional `databaseId`. Omission or `default` selects the native target of the instance. SQL collections remain disabled by default; enabling them does not enable SQL artifact storage.
 
 ## Contract
 
 The companion interface is [IIndexedCollectionStore](../src/contract/collections.types.ts). Existing `IPersistenceStore` methods retain their document/artifact semantics.
 
-All requests identify an ASCII `namespace` and `collection`, each following the existing resource-segment rules. Entry ids and sort keys are bounded UTF-8 strings. Sort keys use SQLite BINARY ordering; the application must choose an appropriate encoding. For unsigned nanoseconds, a 20-digit zero-padded decimal string preserves order without converting to a JavaScript number.
+All requests identify an ASCII `namespace` and `collection`, each following the existing resource-segment rules. Entry ids and sort keys are bounded UTF-8 strings. Sort keys use binary UTF-8 ordering on all three engines; the application must choose an appropriate encoding. For unsigned nanoseconds, a 20-digit zero-padded decimal string preserves order without converting to a JavaScript number.
 
 An input entry is:
 
@@ -63,7 +63,7 @@ Stored metadata adds a collection-local sequence, persisted admission time `stor
 
 ### Append and acknowledgement
 
-Append takes `entries[]` and `idempotencyKey`. One transaction commits the entire validated batch, secondary indexes, collection counters, namespace quota checks and compact idempotence receipt. Failed quota or conflicting-id operations roll back all new entries and indexes. An accepted response follows SQLite COMMIT under the existing WAL/`synchronous=FULL` configuration.
+Append takes `entries[]` and `idempotencyKey`. One transaction commits the entire validated batch, secondary indexes, collection counters, namespace quota checks and compact idempotence receipt. Failed quota or conflicting-id operations roll back all new entries and indexes. An accepted response follows the primary transaction COMMIT. SQLite uses its existing WAL/`synchronous=FULL` configuration; SQL reports `server-configured` and relies on the operator's server durability settings.
 
 `accepted` counts newly inserted entries; `duplicates` counts identical retained entries. An application acknowledging an already accepted logical record may combine these counts. Reuse an identical request and idempotency key after a lost response. A timeout does not prove that the transaction failed, and no exactly-once source-delivery guarantee is made.
 
@@ -83,7 +83,7 @@ Result count and encoded response budgets are enforced. The configured entry cei
 
 Groups require an indexed `groupBy`, with optional filters, sort-key range, `timeIndex`, `sampleIndexes[]`, limit and cursor. Results contain `value`, entry `count`, optional `first`/`last` string time-index bounds and selected indexes from the latest representative entry.
 
-A timeIndex must use consistently ordered strings, such as a fixed UTC timestamp representation or zero-padded nanoseconds. Numeric time aggregation is explicitly unsupported. Group queries operate inside SQLite over indexes; the application does not replay historical payloads to build its service/source catalog. Counts describe records, not metric sums, rates, histogram percentiles or agent lifecycle inference.
+A timeIndex must use consistently ordered strings, such as a fixed UTC timestamp representation or zero-padded nanoseconds. Numeric time aggregation is explicitly unsupported. Group queries operate inside the primary database over indexes; the application does not replay historical payloads to build its service/source catalog. Counts describe records, not metric sums, rates, histogram percentiles or agent lifecycle inference.
 
 ### Retention, status and prune
 
@@ -105,9 +105,11 @@ Caches are optional accelerators. A durable acknowledgement must not depend on a
 
 Tests cover exact text/integer preservation, typed filters, immutable ids, transaction rollback, byte/row/cardinality quotas, restart and receipt replay, signed snapshot pagination, retention before physical pruning, discovery groups and real broker read/write/admin decisions.
 
-The broader document/artifact tests remain in the suite. Indexed collections were introduced in version 0.4.0 with persistence.v1 revision 3. Version 0.5.0 provides revision 4, including operation and target support. Publication is performed by the release workflow.
+The broader document/artifact tests remain in the suite. Indexed collections were introduced in version 0.4.0 with persistence.v1 revision 3. Version 0.5.0 provides revision 4, including operation and target support. Version 0.6.0 provides revision 5 and PostgreSQL/MySQL collection support. Publication is performed by the release workflow.
 
-## Schema upgrade and rollback
+For SQL migration, shared-writer profiles and server-side clock semantics, read [SQL collections](sql-collections.md).
+
+## SQLite schema upgrade and rollback
 
 A data root used only with collections disabled retains the existing schema version 2. Explicit collection enablement upgrades an existing root transactionally to version 3 and preserves its documents and artifacts. Opening a version 3 root with collections disabled keeps version 3 and its data; it does not downgrade or erase the extension.
 

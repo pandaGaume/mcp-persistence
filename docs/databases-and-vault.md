@@ -88,6 +88,10 @@ Passer le même `databaseId` à `get`, `list`, `listRevisions`, `delete` et `pur
 
 En version 0.5.0, avec la révision 4 du contrat, `persistence.capabilities({databaseId?})` et `persistence.isSupport({operation,databaseId?})` décrivent la cible autorisée sélectionnée, sans connexion SQL ni résolution de secret. Sans cible, le défaut de cette instance est utilisé. Voir [le support par opération](operation-support.md). Les limites SQL actuelles sont 1 MiB par requête document, 256 références, 200 résultats par page, 100 GiB logiques par namespace et 100 000 clés d'idempotence conservées au moins sept jours. Les curseurs chiffrés expirent après quinze minutes ; leur clé est conservée en SQL. Les pages ne sont pas des snapshots. La rétention SQL du routeur CLI est infinie, donc la purge y est désactivée. La durabilité distante dépend aussi des réglages WAL/fsync/InnoDB et des sauvegardes du serveur.
 
+## Collections SQL optionnelles
+
+Les mêmes opérations `collections.append/query/groups/status/prune` acceptent `databaseId`. Les variables opérateur `MCP_PERSISTENCE_COLLECTIONS_*` configurent le défaut SQLite et les cibles SQL du routeur. Leurs droits suivent `<root>/databases/<databaseId>/namespaces/<namespace>/collections/<collection>`. Voir [le contrat et la migration SQL](sql-collections.md). Un ACK suit le commit de la transaction SQL, sans attester les réglages fsync ou la réplication du serveur.
+
 ## Autorisations et sauvegardes
 
 `persistence.configure` contrôle les déclarations et `credentials.check`, sur `<root>/servers/<id>` ou `<root>/databases/<id>`. Déclarer une base exige aussi `persistence.read` sur son serveur. Les listes ne retournent que les métadonnées lisibles.

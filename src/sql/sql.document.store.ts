@@ -1,6 +1,7 @@
+import { SqlIndexedCollections } from "./sql.indexed.collections.js";
 import { ToolSupport } from "@cyanmycelium/mcp-core";
 import { assertPersistenceTarget, normalizePersistenceOperation, operationSupportMap, type IPersistenceTarget, type IPersistenceOperationSupport, type PersistenceOperation } from "../contract/persistence.support.js";
-import type { ICollectionAppend, ICollectionAppendResult, ICollectionQuery, ICollectionPage, ICollectionGroups, ICollectionGroupPage, ICollectionKey, ICollectionFilter, ICollectionStatus, ICollectionPrune, ICollectionPruneResult } from "../contract/collections.types.js";
+import type { ICollectionAppend, ICollectionAppendResult, ICollectionQuery, ICollectionPage, ICollectionGroups, ICollectionGroupPage, ICollectionKey, ICollectionFilter, ICollectionStatus, ICollectionPrune, ICollectionPruneResult, IIndexedCollectionOptions } from "../contract/collections.types.js";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { IPersistenceStore } from "../contract/persistence.store.js";
 import type { IArtifact, IBeginArtifact, IFinishArtifact, IUpload, IPersistenceCapabilities, IDocument, IDocumentKey, IPutDocument, IDeleteDocument, IListDocuments, IPageRequest, IPage, IStoreContext, IPurge } from "../contract/persistence.types.js";
@@ -19,20 +20,33 @@ export class SqlDocumentStore implements IDocumentStore {
     private key?: Buffer;
     private ready = false;
     private initializing?: Promise<void>;
-    readonly collectionsEnabled = false;
+    readonly collectionsEnabled: boolean;
+    private indexed?: SqlIndexedCollections;
+    private collectionTables = false;
     private closed = false;
-    constructor(readonly driver: "postgresql" | "mysql", private readonly connect: SqlConnect, private readonly retentionMs = Infinity, readonly databaseId = "default") { segment(databaseId); }
+    constructor(readonly driver: "postgresql" | "mysql", private readonly connect: SqlConnect, private readonly retentionMs = Infinity, readonly databaseId = "default", collections: false | IIndexedCollectionOptions = false) {
+        segment(databaseId); this.collectionsEnabled = collections !== false;
+        if (collections !== false) this.indexed = new SqlIndexedCollections(driver, {
+            databaseId,
+            key: () => { if (!this.key) fail("integrity_error", "SQL cursor key is not initialized"); return this.key; },
+            read: (context, action) => this.use(context, false, action, true),
+            mutate: (method, request, context, action, beforeReplay) => this.mutate(method, request, context, action, beforeReplay),
+            write: (context, action) => this.use(context, true, action),
+            quota: (db, namespace, pendingBytes) => this.quota(db, namespace, pendingBytes),
+        }, collections);
+    }
     get id(): string { return this.driver + ":" + this.databaseId; }
     private target(target?: IPersistenceTarget): void { assertPersistenceTarget(target === undefined ? undefined : { databaseId: target.databaseId }, this.databaseId); }
     getCapabilitiesSnapshot(target?: IPersistenceTarget): IPersistenceCapabilities {
         assertPersistenceTarget(target, this.databaseId);
         const operations = operationSupportMap(this.databaseId, operation => {
+            if (["collections.append", "collections.query", "collections.groups", "collections.status", "collections.prune"].includes(operation)) return this.indexed ? ToolSupport.Full : { support: ToolSupport.None, reason: "collections-disabled" };
             if (["get", "list", "listRevisions", "delete"].includes(operation)) return ToolSupport.Full;
             if (operation === "put") return { support: ToolSupport.Partial, reason: "document-references-only" };
             if (operation === "purge.document") return Number.isFinite(this.retentionMs) ? { support: ToolSupport.Partial, reason: "retention-and-references" } : { support: ToolSupport.None, reason: "retention-disabled" };
             return { support: ToolSupport.None, reason: "backend-unsupported" };
         });
-        return { contract: "persistence.v1", durability: "server-configured", target: { databaseId: this.databaseId, driver: this.driver }, operations, collections: { supported: false }, limits: { maxDocumentBytes: MAX_BYTES, maxArtifactBytes: 0, maxReferences: 256, maxPageSize: 200, maxNamespaceBytes: MAX_NAMESPACE_BYTES, idempotencyRetentionSeconds: RETENTION / 1000 } };
+        return { contract: "persistence.v1", durability: "server-configured", target: { databaseId: this.databaseId, driver: this.driver }, operations, collections: this.indexed ? { supported: true, contract: "persistence.collections.v1", limits: { ...this.indexed.limits }, retentionMs: this.indexed.retentionMs, cardinalityLimits: { ...this.indexed.cardinalityLimits } } : { supported: false }, limits: { maxDocumentBytes: MAX_BYTES, maxArtifactBytes: 0, maxReferences: 256, maxPageSize: 200, maxNamespaceBytes: MAX_NAMESPACE_BYTES, idempotencyRetentionSeconds: RETENTION / 1000 } };
     }
     async getCapabilitiesAsync(signal?: AbortSignal, target?: IPersistenceTarget): Promise<IPersistenceCapabilities> { signal?.throwIfAborted(); return this.getCapabilitiesSnapshot(target); }
     async getSupportAsync(operation: PersistenceOperation, target?: IPersistenceTarget, signal?: AbortSignal): Promise<IPersistenceOperationSupport> { const name = normalizePersistenceOperation(operation); return (await this.getCapabilitiesAsync(signal, target)).operations![name]; }
@@ -45,11 +59,16 @@ export class SqlDocumentStore implements IDocumentStore {
     async getArtifactAsync(r: IDocumentKey, c: IStoreContext): Promise<IArtifact> { return this.unsupported("getArtifact", r, c.signal); }
     async readArtifactAsync(r: IDocumentKey, c: IStoreContext): Promise<AsyncIterable<Uint8Array>> { return this.unsupported("readArtifact", r, c.signal); }
     async writeArtifactAsync(r: IPersistenceTarget & { namespace: string; uploadId: string; bytes: AsyncIterable<Uint8Array> }, c: IStoreContext): Promise<void> { return this.unsupported("writeArtifact", r, c.signal); }
-    async appendEntriesAsync(r: ICollectionAppend, c: IStoreContext): Promise<ICollectionAppendResult> { return this.unsupported("collections.append", r, c.signal); }
-    async queryEntriesAsync(r: ICollectionQuery, c: IStoreContext): Promise<ICollectionPage> { return this.unsupported("collections.query", r, c.signal); }
-    async groupEntriesAsync(r: ICollectionGroups, c: IStoreContext): Promise<ICollectionGroupPage> { return this.unsupported("collections.groups", r, c.signal); }
-    async getCollectionStatusAsync(r: ICollectionKey & { filters?: readonly ICollectionFilter[] }, c: IStoreContext): Promise<ICollectionStatus> { return this.unsupported("collections.status", r, c.signal); }
-    async pruneEntriesAsync(r: ICollectionPrune, c: IStoreContext): Promise<ICollectionPruneResult> { return this.unsupported("collections.prune", r, c.signal); }
+    private collection(request: IPersistenceTarget, context: IStoreContext): SqlIndexedCollections {
+        this.target(request); context.signal?.throwIfAborted();
+        if (!this.indexed) this.unsupported("collections.query", request, context.signal);
+        return this.indexed;
+    }
+    async appendEntriesAsync(r: ICollectionAppend, c: IStoreContext): Promise<ICollectionAppendResult> { return this.collection(r, c).append(r, c); }
+    async queryEntriesAsync(r: ICollectionQuery, c: IStoreContext): Promise<ICollectionPage> { return this.collection(r, c).query(r, c); }
+    async groupEntriesAsync(r: ICollectionGroups, c: IStoreContext): Promise<ICollectionGroupPage> { return this.collection(r, c).groups(r, c); }
+    async getCollectionStatusAsync(r: ICollectionKey & { filters?: readonly ICollectionFilter[] }, c: IStoreContext): Promise<ICollectionStatus> { return this.collection(r, c).status(r, c); }
+    async pruneEntriesAsync(r: ICollectionPrune, c: IStoreContext): Promise<ICollectionPruneResult> { return this.collection(r, c).prune(r, c); }
     async closeAsync(): Promise<void> { this.closed = true; }
 
 
@@ -62,16 +81,27 @@ export class SqlDocumentStore implements IDocumentStore {
         const insert = this.driver === "postgresql" ? "INSERT INTO mcp_persistence_meta (id,value) VALUES (?,?) ON CONFLICT (id) DO NOTHING" : "INSERT IGNORE INTO mcp_persistence_meta (id,value) VALUES (?,?)";
         await db.query(insert, ["schema", "1"]);
         const schema = (await db.query("SELECT value FROM mcp_persistence_meta WHERE id=?", ["schema"]))[0]?.value;
-        if (schema !== "1") fail("unsupported_format", "Unsupported SQL document schema");
+        if (schema !== "1" && schema !== "2") fail("unsupported_format", "Unsupported SQL document schema");
+        this.collectionTables = schema === "2";
         await db.query(`CREATE TABLE IF NOT EXISTS mcp_persistence_revisions (namespace VARCHAR(128) NOT NULL, id VARCHAR(128) NOT NULL, revision BIGINT NOT NULL, kind VARCHAR(256) NOT NULL, deleted INTEGER NOT NULL, document ${large} NOT NULL, bytes BIGINT NOT NULL, PRIMARY KEY(namespace,id,revision))${suffix}`);
         await db.query(`CREATE TABLE IF NOT EXISTS mcp_persistence_references (source_namespace VARCHAR(128) NOT NULL, source_id VARCHAR(128) NOT NULL, source_revision BIGINT NOT NULL, target_namespace VARCHAR(128) NOT NULL, target_id VARCHAR(128) NOT NULL, target_revision BIGINT NOT NULL)${suffix}`);
         await db.query(`CREATE TABLE IF NOT EXISTS mcp_persistence_idempotency (scope VARCHAR(64) NOT NULL, token VARCHAR(64) NOT NULL, namespace VARCHAR(128) NOT NULL, hash VARCHAR(64) NOT NULL, result ${large} NOT NULL, expires BIGINT NOT NULL, bytes BIGINT NOT NULL, PRIMARY KEY(scope,token))${suffix}`);
         await db.query(insert, ["cursor-key", randomBytes(32).toString("hex")]);
         const key = (await db.query("SELECT value FROM mcp_persistence_meta WHERE id=?", ["cursor-key"]))[0]?.value;
         if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key)) fail("integrity_error", "Invalid database cursor key");
-        this.key = Buffer.from(key, "hex"); this.ready = true;
+        this.key = Buffer.from(key, "hex");
+        if (this.indexed) {
+            if (this.driver === "postgresql") { await db.query("BEGIN"); await db.query("SELECT value FROM mcp_persistence_meta WHERE id=? FOR UPDATE", ["schema"]); }
+            try {
+                await this.indexed.initializeSchema(db);
+                if (this.driver === "mysql") { await db.query("BEGIN"); await db.query("SELECT value FROM mcp_persistence_meta WHERE id=? FOR UPDATE", ["schema"]); }
+                await db.query("UPDATE mcp_persistence_meta SET value=? WHERE id=?", ["2", "schema"]);
+                await db.query("COMMIT"); this.collectionTables = true;
+            } catch (error) { await db.query("ROLLBACK").catch(() => {}); throw error; }
+        }
+        this.ready = true;
     }
-    private async use<T>(context: IStoreContext, write: boolean, action: (db: ISqlSession) => Promise<T>): Promise<T> {
+    private async use<T>(context: IStoreContext, write: boolean, action: (db: ISqlSession) => Promise<T>, snapshot = false): Promise<T> {
         if (this.closed) fail("busy", "Store is closed");
         text(context.subject, 512); context.signal?.throwIfAborted();
         let db: ISqlSession | undefined;
@@ -85,14 +115,19 @@ export class SqlDocumentStore implements IDocumentStore {
                 // MySQL's default REPEATABLE READ could preserve a snapshot from before this lock.
                 if (this.driver === "mysql") await db.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
                 await db.query("BEGIN");
-                await db.query("SELECT value FROM mcp_persistence_meta WHERE id=? FOR UPDATE", ["schema"]);
+                const schema = (await db.query("SELECT value FROM mcp_persistence_meta WHERE id=? FOR UPDATE", ["schema"]))[0]?.value;
+                if (schema !== "1" && schema !== "2") fail("unsupported_format", "Unsupported SQL document schema");
+                this.collectionTables = schema === "2";
+            } else if (snapshot) {
+                if (this.driver === "mysql") { await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"); await db.query("START TRANSACTION READ ONLY"); }
+                else await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
             }
             const result = await action(db);
             context.signal?.throwIfAborted();
-            if (write) await db.query("COMMIT");
+            if (write || snapshot) await db.query("COMMIT");
             return result;
         } catch (error) {
-            if (write) await db?.query("ROLLBACK").catch(() => {});
+            if (write || snapshot) await db?.query("ROLLBACK").catch(() => {});
             if (error instanceof PersistenceError) throw error;
             return fail("store_unavailable", "SQL document operation failed");
         } finally { await db?.close().catch(() => {}); }
@@ -112,12 +147,24 @@ export class SqlDocumentStore implements IDocumentStore {
             return document;
         });
     }
-    private async mutate<T>(method: string, request: { namespace: string; idempotencyKey: string }, context: IStoreContext, action: (db: ISqlSession) => Promise<T>): Promise<T> {
+    private async quota(db: ISqlSession, namespace: string, pendingBytes = 0): Promise<void> {
+        const revisions = (await db.query("SELECT COALESCE(SUM(bytes),0) AS total FROM mcp_persistence_revisions WHERE namespace=?", [namespace]))[0];
+        const replay = (await db.query("SELECT COALESCE(SUM(bytes),0) AS total FROM mcp_persistence_idempotency WHERE namespace=?", [namespace]))[0];
+        let collectionBytes = 0;
+        if (this.collectionTables) {
+            const rows = (await db.query("SELECT COALESCE(SUM(bytes),0) AS total FROM mcp_persistence_collection_entries WHERE ns=?", [namespace]))[0];
+            const metadata = (await db.query("SELECT COALESCE(SUM(OCTET_LENGTH(policy)+256),0) AS total FROM mcp_persistence_collection_stats WHERE ns=?", [namespace]))[0];
+            collectionBytes = Number(rows?.total ?? 0) + Number(metadata?.total ?? 0);
+        }
+        if (Number(revisions?.total ?? 0) + Number(replay?.total ?? 0) + collectionBytes + pendingBytes > MAX_NAMESPACE_BYTES) fail("quota_exceeded", "Namespace storage quota reached");
+    }
+    private async mutate<T>(method: string, request: { namespace: string; idempotencyKey: string }, context: IStoreContext, action: (db: ISqlSession) => Promise<T>, beforeReplay?: (db: ISqlSession) => Promise<void>): Promise<T> {
         this.target(request as IPersistenceTarget);
         const namespace = segment(request.namespace), token = digest(text(request.idempotencyKey, 128));
         const scope = digest({ subject: text(context.subject, 512), namespace });
         const hash = digest({ method, request });
         return this.use(context, true, async db => {
+            await beforeReplay?.(db);
             await db.query("DELETE FROM mcp_persistence_idempotency WHERE expires<?", [Date.now()]);
             const previous = (await db.query("SELECT hash,result FROM mcp_persistence_idempotency WHERE scope=? AND token=?", [scope, token]))[0];
             if (previous) {
@@ -128,9 +175,7 @@ export class SqlDocumentStore implements IDocumentStore {
             if (Number(count?.total) >= 100000) fail("quota_exceeded", "Namespace idempotency quota reached");
             const result = await action(db), encoded = canonical(result);
             const bytes = Buffer.byteLength(encoded) + 256;
-            const revisions = (await db.query("SELECT COALESCE(SUM(bytes),0) AS total FROM mcp_persistence_revisions WHERE namespace=?", [namespace]))[0];
-            const replay = (await db.query("SELECT COALESCE(SUM(bytes),0) AS total FROM mcp_persistence_idempotency WHERE namespace=?", [namespace]))[0];
-            if (Number(revisions?.total) + Number(replay?.total) + bytes > MAX_NAMESPACE_BYTES) fail("quota_exceeded", "Namespace storage quota reached");
+            await this.quota(db, namespace, bytes);
             await db.query("INSERT INTO mcp_persistence_idempotency (scope,token,namespace,hash,result,expires,bytes) VALUES (?,?,?,?,?,?,?)", [scope, token, namespace, hash, encoded, Date.now() + RETENTION, bytes]);
             return result;
         });
