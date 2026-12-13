@@ -18,7 +18,7 @@ Explorer / Mission Control / MCP client
                   | broker decisions per resource
           IPersistenceStore
                   |
-     SQLite (default), PostgreSQL or MySQL documents
+     SQLite (default), PostgreSQL or MySQL documents/collections
      Local files for default-backend artifacts
 
 Binary upload/download -> loopback HTTP endpoint
